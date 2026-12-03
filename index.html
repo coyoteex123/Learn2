@@ -249,88 +249,73 @@
       return mins >= 9 * 60 && mins <= 13 * 60 + 30;
     }
 
-    // 連線證交所 MIS 與 Yahoo Finance 抓取真實台股報價與基本面數據
+    // 連線證交所 MIS 與 Yahoo Finance (v8 chart 免驗證接口) 抓取真實台股報價
     async function fetchTwseLivePrices(tickers) {
       if (!tickers.length) return null;
       const priceMap = {};
 
-      // 1. 證交所 MIS 即時報價 (上市 + 上櫃)
-      const channels = tickers.flatMap((t) => [`tse_${t}.tw`, `otc_${t}.tw`]).join('|');
-      const targetUrl = `https://mis.twse.com.tw/stock/api/getStockInfo.jsp?ex_ch=${encodeURIComponent(channels)}&json=1&delay=0&_=${Date.now()}`;
-      const proxies = [
-        `https://api.allorigins.win/raw?url=${encodeURIComponent(targetUrl)}`,
-        `https://corsproxy.io/?${encodeURIComponent(targetUrl)}`
+      const proxyGenerators = [
+        (u) => `https://corsproxy.io/?${encodeURIComponent(u)}`,
+        (u) => `https://api.allorigins.win/raw?url=${encodeURIComponent(u)}`,
+        (u) => `https://api.codetabs.com/v1/proxy?quest=${encodeURIComponent(u)}`
       ];
 
-      for (const proxyUrl of proxies) {
-        try {
-          const controller = new AbortController();
-          const timer = setTimeout(() => controller.abort(), 4000);
-          const res = await fetch(proxyUrl, { cache: 'no-store', signal: controller.signal });
-          clearTimeout(timer);
-          if (!res.ok) continue;
-          const data = await res.json();
-          if (!data || !Array.isArray(data.msgArray)) continue;
-
-          data.msgArray.forEach((row) => {
-            const code = row.c;
-            const z = parseFloat(row.z);
-            const y = parseFloat(row.y);
-            const b = row.b ? parseFloat(row.b.split('_')[0]) : NaN;
-            const livePrice = !isNaN(z) && z > 0 ? z : (!isNaN(b) && b > 0 ? b : NaN);
-            if (code && !isNaN(livePrice)) {
-              priceMap[code] = {
-                price: livePrice,
-                prevClose: !isNaN(y) && y > 0 ? y : undefined,
-                source: 'twse'
-              };
-            }
-          });
-          if (Object.keys(priceMap).length > 0) break;
-        } catch {
-          // 嘗試下一個代理
+      async function fetchWithProxies(targetUrl, timeoutMs = 4500) {
+        for (const makeProxy of proxyGenerators) {
+          try {
+            const controller = new AbortController();
+            const timer = setTimeout(() => controller.abort(), timeoutMs);
+            const res = await fetch(makeProxy(targetUrl), { cache: 'no-store', signal: controller.signal });
+            clearTimeout(timer);
+            if (!res.ok) continue;
+            return await res.json();
+          } catch {
+            // 嘗試下一組代理
+          }
         }
+        return null;
       }
 
-      // 2. Yahoo Finance 抓取真實股價、TTM EPS、配息與均線（補齊基本面與未開盤報價）
-      try {
-        const symbols = tickers.flatMap((t) => [`${t}.TW`, `${t}.TWO`]).join(',');
-        const yfUrl = `https://query1.finance.yahoo.com/v7/finance/quote?symbols=${encodeURIComponent(symbols)}`;
-        const yfProxy = `https://api.allorigins.win/raw?url=${encodeURIComponent(yfUrl)}`;
-        const controller = new AbortController();
-        const timer = setTimeout(() => controller.abort(), 5000);
-        const res = await fetch(yfProxy, { cache: 'no-store', signal: controller.signal });
-        clearTimeout(timer);
-        if (res.ok) {
-          const json = await res.json();
-          const results = json?.quoteResponse?.result || [];
-          results.forEach((q) => {
-            const code = q.symbol?.replace(/\.(TW|TWO)$/, '');
-            if (!code) return;
-            const existing = priceMap[code] || {};
-            const regPrice = typeof q.regularMarketPrice === 'number' ? q.regularMarketPrice : undefined;
-            const prevClose = typeof q.regularMarketPreviousClose === 'number' ? q.regularMarketPreviousClose : undefined;
-            const eps = typeof q.epsForward === 'number' && q.epsForward > 0
-              ? q.epsForward
-              : (typeof q.epsTrailingTwelveMonths === 'number' && q.epsTrailingTwelveMonths > 0 ? q.epsTrailingTwelveMonths : undefined);
-            const divRate = typeof q.trailingAnnualDividendRate === 'number' && q.trailingAnnualDividendRate > 0
-              ? q.trailingAnnualDividendRate
-              : undefined;
-
-            if (regPrice || existing.price) {
-              priceMap[code] = {
-                price: existing.price ?? regPrice,
-                prevClose: existing.prevClose ?? prevClose,
-                eps,
-                divRate,
-                source: existing.source || 'yahoo'
-              };
-            }
-          });
-        }
-      } catch {
-        // 忽略 Yahoo 連線錯誤
+      // 1. 證交所 MIS 即時報價 (盤中優先)
+      const channels = tickers.flatMap((t) => [`tse_${t}.tw`, `otc_${t}.tw`]).join('|');
+      const twseUrl = `https://mis.twse.com.tw/stock/api/getStockInfo.jsp?ex_ch=${encodeURIComponent(channels)}&json=1&delay=0&_=${Date.now()}`;
+      const twseData = await fetchWithProxies(twseUrl, 3500);
+      if (twseData && Array.isArray(twseData.msgArray)) {
+        twseData.msgArray.forEach((row) => {
+          const code = row.c;
+          const z = parseFloat(row.z);
+          const y = parseFloat(row.y);
+          const b = row.b ? parseFloat(row.b.split('_')[0]) : NaN;
+          const livePrice = !isNaN(z) && z > 0 ? z : (!isNaN(b) && b > 0 ? b : NaN);
+          if (code && !isNaN(livePrice)) {
+            priceMap[code] = {
+              price: livePrice,
+              prevClose: !isNaN(y) && y > 0 ? y : undefined,
+              source: 'twse'
+            };
+          }
+        });
       }
+
+      // 2. Yahoo Finance v8 chart 接口（免驗證，補齊休市收盤價與未抓到的標的）
+      const missingTickers = tickers.filter((t) => !priceMap[t]);
+      await Promise.all(
+        missingTickers.map(async (code) => {
+          for (const suffix of ['.TW', '.TWO']) {
+            const yfUrl = `https://query1.finance.yahoo.com/v8/finance/chart/${code}${suffix}?interval=1d&range=1d`;
+            const data = await fetchWithProxies(yfUrl, 4500);
+            const meta = data?.chart?.result?.[0]?.meta;
+            if (meta && typeof meta.regularMarketPrice === 'number' && meta.regularMarketPrice > 0) {
+              priceMap[code] = {
+                price: meta.regularMarketPrice,
+                prevClose: typeof meta.chartPreviousClose === 'number' ? meta.chartPreviousClose : undefined,
+                source: 'yahoo'
+              };
+              break;
+            }
+          }
+        })
+      );
 
       return Object.keys(priceMap).length > 0 ? priceMap : null;
     }
