@@ -88,9 +88,9 @@
   <script type="text/babel">
     const { useState, useEffect, useMemo, useRef, useCallback } = React;
 
-    const STORAGE_KEY = 'tw_quant_iphone_pwa_v2';
+    const STORAGE_KEY = 'tw_quant_iphone_pwa_v1';
 
-    // 內建台股與 ETF 基準資料庫（真實財報基準，開啟後會自動連線更新即時報價與財報數據）
+    // 內建台股與 ETF 基準資料庫（已公布實際值 + 市場推估至第四季之全年預估 EPS / 配息）
     const PRESET_DB = {
       '2330': {
         ticker: '2330',
@@ -98,11 +98,14 @@
         type: 'stock',
         price: 1065,
         prevClose: 1054,
-        estEpsOrDiv: 78.75, // Q1-Q3 累計 EPS
+        estEpsOrDiv: 112.24, // 前三季累計 78.75 + Q4 市場推估約 33.49
         fairPeOrYield: 22.0,
         fcfScore: 5,
-        yoyGrowth: 32.5,
+        yoyGrowth: 44.0,
         bollingerPctB: 0.42,
+        bbUpper: null,
+        bbMiddle: null,
+        bbLower: null,
         sector: '半導體晶圓代工'
       },
       '00981A': {
@@ -150,11 +153,14 @@
         type: 'stock',
         price: 214.0,
         prevClose: 211.5,
-        estEpsOrDiv: 14.8,
+        estEpsOrDiv: 17.68, // 已公布季度累計 + 市場推估 Q4 全年共識
         fairPeOrYield: 16.0,
         fcfScore: 4,
-        yoyGrowth: 21.0,
+        yoyGrowth: 40.4,
         bollingerPctB: 0.28,
+        bbUpper: null,
+        bbMiddle: null,
+        bbLower: null,
         sector: 'AI伺服器與代工'
       },
       '2454': {
@@ -163,11 +169,14 @@
         type: 'stock',
         price: 1320,
         prevClose: 1305,
-        estEpsOrDiv: 68.0,
+        estEpsOrDiv: 73.43, // 已公布季度累計 + 市場推估 Q4 全年共識
         fairPeOrYield: 20.5,
         fcfScore: 5,
         yoyGrowth: 26.4,
         bollingerPctB: 0.48,
+        bbUpper: null,
+        bbMiddle: null,
+        bbLower: null,
         sector: 'IC設計'
       },
       '00878': {
@@ -249,7 +258,28 @@
       return mins >= 9 * 60 && mins <= 13 * 60 + 30;
     }
 
-    // 連線證交所 MIS 與 Yahoo Finance (v8 chart 免驗證接口) 抓取真實台股報價
+    // 依近 20 日收盤價計算真實布林通道 (20MA, ±2 SD) 與 %B
+    function calcBollingerFromCloses(closes, latestPrice) {
+      const valid = (Array.isArray(closes) ? closes : []).filter((v) => typeof v === 'number' && v > 0);
+      if (valid.length < 20) return null;
+      const win = valid.slice(-20);
+      const middle = win.reduce((acc, v) => acc + v, 0) / 20;
+      const variance = win.reduce((acc, v) => acc + Math.pow(v - middle, 2), 0) / 20;
+      const sd = Math.sqrt(variance);
+      const upper = middle + 2 * sd;
+      const lower = middle - 2 * sd;
+      const span = upper - lower;
+      const refPrice = typeof latestPrice === 'number' && latestPrice > 0 ? latestPrice : win[win.length - 1];
+      const pctB = span > 0 ? (refPrice - lower) / span : 0.5;
+      return {
+        middle: Number(middle.toFixed(2)),
+        upper: Number(upper.toFixed(2)),
+        lower: Number(lower.toFixed(2)),
+        pctB: Number(Math.max(0, Math.min(1.2, pctB)).toFixed(2))
+      };
+    }
+
+    // 連線證交所 MIS 與 Yahoo Finance (v8 chart 免驗證接口) 抓取真實台股報價與 20 日布林通道
     async function fetchTwseLivePrices(tickers) {
       if (!tickers.length) return null;
       const priceMap = {};
@@ -286,31 +316,42 @@
           const z = parseFloat(row.z);
           const y = parseFloat(row.y);
           const b = row.b ? parseFloat(row.b.split('_')[0]) : NaN;
-          const livePrice = !isNaN(z) && z > 0 ? z : (!isNaN(b) && b > 0 ? b : NaN);
-          if (code && !isNaN(livePrice)) {
+          const livePrice = !Number.isNaN(z) && z > 0 ? z : !Number.isNaN(b) && b > 0 ? b : NaN;
+          if (code && !Number.isNaN(livePrice) && livePrice > 0) {
             priceMap[code] = {
               price: livePrice,
-              prevClose: !isNaN(y) && y > 0 ? y : undefined,
+              prevClose: !Number.isNaN(y) && y > 0 ? y : undefined,
               source: 'twse'
             };
           }
         });
       }
 
-      // 2. Yahoo Finance v8 chart 接口（免驗證，補齊休市收盤價與未抓到的標的）
-      const missingTickers = tickers.filter((t) => !priceMap[t]);
+      // 2. Yahoo Finance v8 chart 接口（免驗證，抓取近 1 個月日線計算真實 20 日布林通道與補齊收盤價）
+      const missingTickers = tickers;
       await Promise.all(
         missingTickers.map(async (code) => {
           for (const suffix of ['.TW', '.TWO']) {
-            const yfUrl = `https://query1.finance.yahoo.com/v8/finance/chart/${code}${suffix}?interval=1d&range=1d`;
+            const yfUrl = `https://query1.finance.yahoo.com/v8/finance/chart/${code}${suffix}?interval=1d&range=1mo`;
             const data = await fetchWithProxies(yfUrl, 4500);
-            const meta = data?.chart?.result?.[0]?.meta;
-            if (meta && typeof meta.regularMarketPrice === 'number' && meta.regularMarketPrice > 0) {
+            const result = data?.chart?.result?.[0];
+            const meta = result?.meta;
+            const closes = result?.indicators?.quote?.[0]?.close;
+            const yfPrice = meta && typeof meta.regularMarketPrice === 'number' && meta.regularMarketPrice > 0
+              ? meta.regularMarketPrice
+              : null;
+            const bb = calcBollingerFromCloses(closes, yfPrice);
+
+            if (!priceMap[code] && yfPrice) {
               priceMap[code] = {
-                price: meta.regularMarketPrice,
+                price: yfPrice,
                 prevClose: typeof meta.chartPreviousClose === 'number' ? meta.chartPreviousClose : undefined,
-                source: 'yahoo'
+                source: 'yahoo',
+                bb
               };
+              break;
+            } else if (priceMap[code] && bb) {
+              priceMap[code].bb = bb;
               break;
             }
           }
@@ -471,7 +512,10 @@
                   price: live.price,
                   prevClose: live.prevClose ?? item.prevClose,
                   estEpsOrDiv: nextEstEpsOrDiv,
-                  bollingerPctB: nextPctB
+                  bollingerPctB: live.bb ? live.bb.pctB : nextPctB,
+                  bbUpper: live.bb ? live.bb.upper : item.bbUpper ?? null,
+                  bbMiddle: live.bb ? live.bb.middle : item.bbMiddle ?? null,
+                  bbLower: live.bb ? live.bb.lower : item.bbLower ?? null
                 };
               });
               setHoldings(nextHoldings);
@@ -522,7 +566,7 @@
         return () => clearInterval(id);
       }, [trackInterval, triggerPriceTick]);
 
-      // 量化計算
+      // 量化計算：完全依據基本面評分（PE/殖利率安全邊際、FCF、YoY）與布林通道 %B 決定買進/減碼（不與目標%連動）
       const analyzed = useMemo(() => {
         const totalMarketVal = holdings.reduce((sum, h) => sum + h.price * h.shares, 0);
         const totalAssets = totalMarketVal + idleCash;
@@ -531,7 +575,6 @@
         const firstPass = holdings.map((h) => {
           const marketVal = h.price * h.shares;
           const currentPct = totalAssets > 0 ? (marketVal / totalAssets) * 100 : 0;
-          const gapPct = h.targetPct - currentPct;
           const overPct = Math.max(0, currentPct - h.targetPct);
 
           const baseClose = h.prevClose || h.price;
@@ -558,65 +601,61 @@
               growthScoreNorm * weights.growth) /
             wSum;
 
+          // 布林通道 %B 共振乘數（低檔 %B <= 0.25 強化買進、高檔 %B >= 0.85 降溫/觸發減碼）
           let bbMultiplier = 1.0;
           let bbTag = '中軌震盪';
           if (h.bollingerPctB <= 0.25) {
-            bbMultiplier = 1.2;
-            bbTag = '下軌超賣 1.2x';
-          } else if (h.bollingerPctB >= 0.9) {
-            bbMultiplier = 0.7;
-            bbTag = '上軌偏熱 0.7x';
+            bbMultiplier = 1.25;
+            bbTag = `下軌低檔 %B ${Math.round(h.bollingerPctB * 100)}%`;
+          } else if (h.bollingerPctB >= 0.85) {
+            bbMultiplier = 0.65;
+            bbTag = `上軌高檔 %B ${Math.round(h.bollingerPctB * 100)}%`;
           } else {
             bbTag = `中軌 %B ${Math.round(h.bollingerPctB * 100)}%`;
           }
 
+          // 買賣訊號：僅參考基本面分數/估值與布林通道 %B，不與目標 % 綁定
           let trimAmount = 0;
           let trimShares = 0;
           let trimPctOfPosition = 0;
           let actionType = 'hold';
-          let actionLabel = '暫停加碼・續抱';
+          let actionLabel = '觀望・續抱';
           let desiredBuyAmount = 0;
 
-          const shouldTrim =
-            overPct >= 5.0 &&
+          const shouldTrimSell =
             marketVal > 0 &&
-            (safetyMarginPct < -12 || h.bollingerPctB >= 0.92 || score < minScore);
+            (h.bollingerPctB >= 0.9 || (safetyMarginPct < -20 && h.bollingerPctB >= 0.75));
 
-          if (shouldTrim) {
-            trimPctOfPosition = Math.min(35, Math.max(10, overPct * 0.6));
+          if (shouldTrimSell) {
+            trimPctOfPosition = h.bollingerPctB >= 0.95 ? 25 : 15;
             trimAmount = Math.min(marketVal, (marketVal * trimPctOfPosition) / 100);
             trimShares = h.price > 0 ? Math.floor(trimAmount / h.price) : 0;
             trimAmount = trimShares * h.price;
             if (trimShares > 0) {
               actionType = 'trim';
-              actionLabel = `建議減碼 ${trimPctOfPosition.toFixed(0)}%`;
+              actionLabel = `布林高檔/估值偏高・建議賣出 ${trimPctOfPosition}%`;
             } else {
-              actionType = 'overweight';
-              actionLabel = '比重偏高・暫停加碼';
+              actionType = 'hold';
+              actionLabel = '高檔偏熱・暫停買進';
             }
-          } else if (gapPct <= 0.1) {
-            actionType = 'overweight';
-            actionLabel = '已達目標・暫停加碼';
           } else if (score < minScore) {
             actionType = 'hold';
-            actionLabel = '評分未達門檻・觀望';
+            actionLabel = '基本面未達門檻・觀望';
           } else {
-            const marginFactor = Math.max(0.65, Math.min(1.35, 1 + safetyMarginPct / 100));
-            const rawBuyPctTotal = Math.max(
-              0,
-              Math.min(gapPct, gapPct * (score / 100) * marginFactor * bbMultiplier)
-            );
-            desiredBuyAmount = (rawBuyPctTotal / 100) * totalAssets;
+            const strengthFactor = Math.max(0.4, Math.min(1.6, (score / 70) * (1 + safetyMarginPct / 120) * bbMultiplier));
+            const baseAllocationPct = Math.max(2, Math.min(20, strengthFactor * 8));
+            desiredBuyAmount = (baseAllocationPct / 100) * totalAssets;
             actionType = 'buy';
             actionLabel =
-              safetyMarginPct >= 3 && score >= 75 ? '高分低估・建議買進' : '基本面穩健・分批買';
+              score >= 75 && h.bollingerPctB <= 0.45
+                ? '基本面強＋布林低檔・建議買進'
+                : '基本面符合・分批買進';
           }
 
           return {
             ...h,
             marketVal,
             currentPct,
-            gapPct,
             overPct,
             dayChangePct,
             metricVal,
@@ -679,7 +718,7 @@
         return analyzed.items.filter((item) => {
           if (filterMode === 'buy') return item.actionType === 'buy' && item.buyShares > 0;
           if (filterMode === 'trim') return item.actionType === 'trim' && item.trimShares > 0;
-          if (filterMode === 'overweight') return item.gapPct < -0.1;
+          if (filterMode === 'overweight') return item.bollingerPctB >= 0.8 || item.safetyMarginPct < -15;
           return true;
         });
       }, [analyzed.items, filterMode]);
@@ -1589,7 +1628,7 @@
                   </div>
                   <div className="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-900/70 border border-slate-200 dark:border-iosLine">
                     <div className="text-[11px] text-slate-500 dark:text-slate-400">
-                      {editingItem.type === 'stock' ? '累計/預估 EPS' : '預估年配息'}
+                      {editingItem.type === 'stock' ? '全季預估 EPS (累計+Q4推估)' : '預估年配息'}
                     </div>
                     <div className="font-mono font-bold text-sm text-slate-900 dark:text-white mt-0.5">
                       {editingItem.estEpsOrDiv}
@@ -1619,6 +1658,9 @@
                     <div className="text-[11px] text-slate-500 dark:text-slate-400">布林通道 %B</div>
                     <div className="font-mono font-bold text-sm text-indigo-600 dark:text-indigo-300 mt-0.5">
                       {editingItem.bollingerPctB}
+                      {editingItem.bbUpper && editingItem.bbLower
+                        ? ` (${editingItem.bbLower}~${editingItem.bbUpper})`
+                        : ''}
                     </div>
                   </div>
                 </div>
