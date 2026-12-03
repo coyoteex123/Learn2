@@ -350,6 +350,48 @@
         const isStandalone = window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone;
         return !isStandalone;
       });
+      const [toast, setToast] = useState(null);
+      const [copiedOrders, setCopiedOrders] = useState(false);
+
+      // 新增標的表單狀態
+      const [newCode, setNewCode] = useState('');
+      const [newShares, setNewShares] = useState(1000);
+      const [newTargetPct, setNewTargetPct] = useState(10);
+
+      // 匯入 JSON 檔案參照
+      const importInputRef = useRef(null);
+      const holdingsRef = useRef(holdings);
+      useEffect(() => {
+        holdingsRef.current = holdings;
+      }, [holdings]);
+
+      const showToast = useCallback((msg) => {
+        setToast(msg);
+        setTimeout(() => {
+          setToast((prev) => (prev === msg ? null : prev));
+        }, 2800);
+      }, []);
+
+      // 自動持久化到 localStorage
+      useEffect(() => {
+        try {
+          localStorage.setItem(
+            STORAGE_KEY,
+            JSON.stringify({
+              idleCash,
+              includeTrimProceeds,
+              holdings,
+              weights,
+              minScore,
+              trackInterval,
+              dismissedInstallTip: !showInstallTip
+            })
+          );
+        } catch {
+          // 忽略儲存限制錯誤
+        }
+      }, [idleCash, includeTrimProceeds, holdings, weights, minScore, trackInterval, showInstallTip]);
+
       // 單次連線證交所即時報價（休市或連線失敗時自動降級為模擬備援）
       const triggerPriceTick = useCallback(
         async (manual = false) => {
