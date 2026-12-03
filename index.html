@@ -246,47 +246,88 @@
       }
     }
 
-    // 判斷目前是否為台股盤中交易時間 (週一至週五 09:00 - 13:30 台灣時間)
+    // 判斷是否為台股盤中時間 (台灣時間週一至週五 09:00 - 13:30)
     function isTwMarketOpen() {
-      try {
-        const now = new Date();
-        const twTime = new Date(now.toLocaleString('en-US', { timeZone: 'Asia/Taipei' }));
-        const day = twTime.getDay(); // 0=日, 6=六
-        if (day === 0 || day === 6) return false;
-        const mins = twTime.getHours() * 60 + twTime.getMinutes();
-        return mins >= 9 * 60 && mins <= 13 * 60 + 30;
-      } catch {
-        return false;
-      }
+      const now = new Date();
+      const twStr = now.toLocaleString('en-US', { timeZone: 'Asia/Taipei' });
+      const tw = new Date(twStr);
+      const day = tw.getDay();
+      if (day === 0 || day === 6) return false;
+      const mins = tw.getHours() * 60 + tw.getMinutes();
+      return mins >= 9 * 60 && mins <= 13 * 60 + 30;
     }
 
-    // 透過 CORS 代理連線證交所 MIS 即時報價 (同時支援上市 tse 與上櫃 otc)
+    // 透過多節點 CORS 代理連線證交所 MIS 與 Yahoo Finance 即時報價 (同時支援上市與上櫃)
     async function fetchTwseLivePrices(tickers) {
       if (!tickers.length) return null;
       const channels = tickers.flatMap((t) => [`tse_${t}.tw`, `otc_${t}.tw`]).join('|');
       const targetUrl = `https://mis.twse.com.tw/stock/api/getStockInfo.jsp?ex_ch=${encodeURIComponent(channels)}&json=1&delay=0&_=${Date.now()}`;
-      const proxyUrl = `https://api.allorigins.win/raw?url=${encodeURIComponent(targetUrl)}`;
+      const proxies = [
+        `https://api.allorigins.win/raw?url=${encodeURIComponent(targetUrl)}`,
+        `https://corsproxy.io/?${encodeURIComponent(targetUrl)}`
+      ];
 
-      const res = await fetch(proxyUrl, { cache: 'no-store' });
-      if (!res.ok) throw new Error('Network response was not ok');
-      const data = await res.json();
-      if (!data || !Array.isArray(data.msgArray)) return null;
+      for (const proxyUrl of proxies) {
+        try {
+          const controller = new AbortController();
+          const timer = setTimeout(() => controller.abort(), 4500);
+          const res = await fetch(proxyUrl, { cache: 'no-store', signal: controller.signal });
+          clearTimeout(timer);
+          if (!res.ok) continue;
+          const data = await res.json();
+          if (!data || !Array.isArray(data.msgArray)) continue;
 
-      const priceMap = {};
-      data.msgArray.forEach((row) => {
-        const code = row.c;
-        const z = parseFloat(row.z); // 最近成交價
-        const y = parseFloat(row.y); // 昨收價
-        const b = row.b ? parseFloat(row.b.split('_')[0]) : NaN; // 最佳買價備援
-        const livePrice = !isNaN(z) && z > 0 ? z : (!isNaN(b) && b > 0 ? b : NaN);
-        if (code && !isNaN(livePrice)) {
-          priceMap[code] = {
-            price: livePrice,
-            prevClose: !isNaN(y) && y > 0 ? y : undefined
-          };
+          const priceMap = {};
+          data.msgArray.forEach((row) => {
+            const code = row.c;
+            const z = parseFloat(row.z);
+            const y = parseFloat(row.y);
+            const b = row.b ? parseFloat(row.b.split('_')[0]) : NaN;
+            const livePrice = !isNaN(z) && z > 0 ? z : (!isNaN(b) && b > 0 ? b : NaN);
+            if (code && !isNaN(livePrice)) {
+              priceMap[code] = {
+                price: livePrice,
+                prevClose: !isNaN(y) && y > 0 ? y : undefined,
+                source: 'twse'
+              };
+            }
+          });
+          if (Object.keys(priceMap).length > 0) return priceMap;
+        } catch {
+          // 嘗試下一個代理節點
         }
-      });
-      return Object.keys(priceMap).length > 0 ? priceMap : null;
+      }
+
+      // 備援：透過 Yahoo Finance 抓取台股最新成交價/收盤價
+      try {
+        const symbols = tickers.map((t) => `${t}.TW`).join(',');
+        const yfUrl = `https://query1.finance.yahoo.com/v7/finance/quote?symbols=${encodeURIComponent(symbols)}`;
+        const yfProxy = `https://api.allorigins.win/raw?url=${encodeURIComponent(yfUrl)}`;
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), 5000);
+        const res = await fetch(yfProxy, { cache: 'no-store', signal: controller.signal });
+        clearTimeout(timer);
+        if (res.ok) {
+          const json = await res.json();
+          const results = json?.quoteResponse?.result || [];
+          const priceMap = {};
+          results.forEach((q) => {
+            const code = q.symbol?.replace('.TW', '');
+            if (code && typeof q.regularMarketPrice === 'number') {
+              priceMap[code] = {
+                price: q.regularMarketPrice,
+                prevClose: typeof q.regularMarketPreviousClose === 'number' ? q.regularMarketPreviousClose : undefined,
+                source: 'yahoo'
+              };
+            }
+          });
+          if (Object.keys(priceMap).length > 0) return priceMap;
+        }
+      } catch {
+        // 全部外部連線失敗
+      }
+
+      return null;
     }
 
     // Inline SVG Icons (>= 20px touch/visual clarity)
@@ -338,7 +379,9 @@
       ); // 0=手動, 5, 15, 30
       const [countdown, setCountdown] = useState(15);
       const [marketOpen, setMarketOpen] = useState(() => isTwMarketOpen());
-      const [quoteSource, setQuoteSource] = useState(() => (isTwMarketOpen() ? 'live' : 'closed')); // 'live' | 'closed' | 'sim'
+      const [quoteSource, setQuoteSource] = useState(() => (isTwMarketOpen() ? 'live' : 'closed')); // 'live' | 'yahoo' | 'closed' | 'sim'
+      const [lastUpdatedTime, setLastUpdatedTime] = useState('');
+      const [cashExpanded, setCashExpanded] = useState(false); // 預設收合現金視窗，釋放第一頁空間
       const [flashMap, setFlashMap] = useState({});
       const [filterMode, setFilterMode] = useState('all'); // 'all' | 'buy' | 'trim' | 'overweight'
 
@@ -423,8 +466,10 @@
               });
               setHoldings(nextHoldings);
               setFlashMap(nextFlash);
-              setQuoteSource(isOpen ? 'live' : 'closed');
-              if (manual) showToast('已連線證交所更新最新報價');
+              const firstSrc = Object.values(liveMap)[0]?.source;
+              setQuoteSource(firstSrc === 'yahoo' ? 'yahoo' : (isOpen ? 'live' : 'closed'));
+              setLastUpdatedTime(new Date().toLocaleTimeString('zh-TW', { hour12: false }));
+              if (manual) showToast(firstSrc === 'yahoo' ? '已透過 Yahoo 財經更新台股報價' : '已連線證交所更新最新報價');
               setTimeout(() => setFlashMap({}), 900);
               return;
             }
@@ -457,6 +502,7 @@
           setHoldings(nextHoldings);
           setFlashMap(nextFlash);
           setQuoteSource(isOpen ? 'sim' : 'closed');
+          setLastUpdatedTime(new Date().toLocaleTimeString('zh-TW', { hour12: false }));
           if (manual) showToast(isOpen ? '連線逾時，已切換模擬報價' : '目前非盤中 (09:00-13:30)，已更新模擬報價');
 
           setTimeout(() => {
@@ -760,7 +806,17 @@
         if (!buys.length && !trims.length) {
           lines.push('目前無須加碼或減碼之標的');
         }
-        navigator.clipboard?.writeText(lines.join('\n'));
+        const text = lines.join('\n');
+        if (navigator.clipboard?.writeText) {
+          navigator.clipboard.writeText(text).catch(() => {});
+        } else {
+          const ta = document.createElement('textarea');
+          ta.value = text;
+          document.body.appendChild(ta);
+          ta.select();
+          document.execCommand('copy');
+          document.body.removeChild(ta);
+        }
         setCopiedOrders(true);
         showToast('已複製下單清單，可貼至券商筆記');
         setTimeout(() => setCopiedOrders(false), 2000);
@@ -846,9 +902,9 @@
               <p className="text-[11px] text-slate-400 mt-0.5">
                 {marketOpen
                   ? trackInterval > 0
-                    ? `盤中即時連線 ${trackInterval}s (${countdown}s) ・${quoteSource === 'live' ? '證交所報價' : '模擬備援'}`
+                    ? `盤中連線 ${trackInterval}s (${countdown}s) ・${quoteSource === 'live' ? '證交所' : quoteSource === 'yahoo' ? 'Yahoo' : '模擬'}`
                     : '盤中手動更新模式'
-                  : '休市中 (09:00-13:30 自動連線)'}
+                  : `休市中 (09:00-13:30 自動)${lastUpdatedTime ? `・${lastUpdatedTime}` : ''}`}
               </p>
             </div>
             <div className="flex items-center gap-2">
@@ -899,71 +955,88 @@
             {/* TAB 1: 庫存與買賣 */}
             {activeTab === 'portfolio' && (
               <>
-                {/* 可投入閒置現金高亮卡 */}
-                <section className="rounded-3xl bg-gradient-to-br from-slate-900 via-blue-950/70 to-emerald-950/60 border border-amber-400/50 p-4 shadow-lg space-y-3">
-                  <div className="flex items-center justify-between">
-                    <span className="text-xs font-bold tracking-wide text-amber-300">
-                      可投入閒置現金 (TWD)
-                    </span>
-                    <span className="text-[11px] font-mono text-slate-300">
-                      可用資金池 ${Math.round(analyzed.effectiveCashPool).toLocaleString()}
-                    </span>
-                  </div>
-
-                  <div className="relative">
-                    <span className="absolute left-3.5 top-1/2 -translate-y-1/2 font-mono font-bold text-amber-300 text-base">
-                      NT$
-                    </span>
-                    <input
-                      type="number"
-                      min="0"
-                      step="10000"
-                      value={idleCash}
-                      onChange={(e) => setIdleCash(Math.max(0, Number(e.target.value)))}
-                      className="w-full min-h-[52px] pl-12 pr-3 rounded-2xl bg-slate-950/85 border border-amber-400/50 focus:border-amber-300 focus:outline-none font-mono font-extrabold text-2xl text-white"
-                    />
-                  </div>
-
-                  {/* 快速金額按鈕 (>= 44px 觸控高度) */}
-                  <div className="grid grid-cols-4 gap-2">
-                    {[
-                      { label: '+10萬', val: 100000 },
-                      { label: '+50萬', val: 500000 },
-                      { label: '+100萬', val: 1000000 }
-                    ].map((b) => (
-                      <button
-                        key={b.label}
-                        type="button"
-                        onClick={() => setIdleCash((c) => c + b.val)}
-                        className="min-h-[44px] rounded-xl bg-emerald-500/20 active:bg-emerald-500/35 border border-emerald-400/35 text-emerald-200 font-mono text-xs font-bold transition"
-                      >
-                        {b.label}
-                      </button>
-                    ))}
-                    <button
-                      type="button"
-                      onClick={() => setIdleCash(0)}
-                      className="min-h-[44px] rounded-xl bg-rose-500/20 active:bg-rose-500/35 border border-rose-400/35 text-rose-200 font-mono text-xs font-bold transition"
-                    >
-                      歸零
-                    </button>
-                  </div>
-
-                  {/* 計入相對減碼釋出現金開關 */}
-                  <label className="flex items-center justify-between pt-2 border-t border-white/10 min-h-[44px] cursor-pointer">
-                    <div>
-                      <div className="text-xs font-semibold text-white">計入相對減碼釋出現金</div>
-                      <div className="text-[11px] text-slate-300">
-                        超配且過熱標的建議減碼回收 +${Math.round(analyzed.totalTrimProceeds).toLocaleString()}
-                      </div>
+                {/* 可投入閒置現金高亮卡 (可收合/展開) */}
+                <section className="rounded-2xl bg-gradient-to-br from-slate-900 via-blue-950/70 to-emerald-950/60 border border-amber-400/50 p-3.5 shadow-lg">
+                  <div
+                    onClick={() => setCashExpanded((v) => !v)}
+                    className="flex items-center justify-between cursor-pointer select-none min-h-[36px]"
+                  >
+                    <div className="flex items-center gap-2">
+                      <span className="text-xs font-bold tracking-wide text-amber-300">
+                        閒置現金
+                      </span>
+                      <span className="font-mono font-extrabold text-base text-white">
+                        ${Math.round(idleCash).toLocaleString()}
+                      </span>
                     </div>
-                    <input
-                      type="checkbox"
-                      checked={includeTrimProceeds}
-                      onChange={(e) => setIncludeTrimProceeds(e.target.checked)}
-                      className="w-5 h-5 accent-amber-400 rounded cursor-pointer"
-                    />
-                  </label>
+                    <div className="flex items-center gap-2">
+                      <span className="text-[11px] font-mono text-slate-300">
+                        資金池 ${Math.round(analyzed.effectiveCashPool).toLocaleString()}
+                      </span>
+                      <span className="px-2 py-0.5 rounded-lg bg-slate-800/90 text-[11px] text-amber-300 font-bold border border-amber-400/30">
+                        {cashExpanded ? '收合 ▲' : '調整 ▼'}
+                      </span>
+                    </div>
+                  </div>
+
+                  {cashExpanded && (
+                    <div className="space-y-3 mt-3 pt-3 border-t border-white/10">
+                      <div className="relative">
+                        <span className="absolute left-3.5 top-1/2 -translate-y-1/2 font-mono font-bold text-amber-300 text-base">
+                          NT$
+                        </span>
+                        <input
+                          type="number"
+                          min="0"
+                          step="10000"
+                          value={idleCash}
+                          onChange={(e) => setIdleCash(Math.max(0, Number(e.target.value)))}
+                          className="w-full min-h-[48px] pl-12 pr-3 rounded-2xl bg-slate-950/85 border border-amber-400/50 focus:border-amber-300 focus:outline-none font-mono font-extrabold text-xl text-white"
+                        />
+                      </div>
+
+                      {/* 快速金額按鈕 (>= 44px 觸控高度) */}
+                      <div className="grid grid-cols-4 gap-2">
+                        {[
+                          { label: '+10萬', val: 100000 },
+                          { label: '+50萬', val: 500000 },
+                          { label: '+100萬', val: 1000000 }
+                        ].map((b) => (
+                          <button
+                            key={b.label}
+                            type="button"
+                            onClick={() => setIdleCash((c) => c + b.val)}
+                            className="min-h-[44px] rounded-xl bg-emerald-500/20 active:bg-emerald-500/35 border border-emerald-400/35 text-emerald-200 font-mono text-xs font-bold transition"
+                          >
+                            {b.label}
+                          </button>
+                        ))}
+                        <button
+                          type="button"
+                          onClick={() => setIdleCash(0)}
+                          className="min-h-[44px] rounded-xl bg-rose-500/20 active:bg-rose-500/35 border border-rose-400/35 text-rose-200 font-mono text-xs font-bold transition"
+                        >
+                          歸零
+                        </button>
+                      </div>
+
+                      {/* 計入相對減碼釋出現金開關 */}
+                      <label className="flex items-center justify-between pt-2 border-t border-white/10 min-h-[44px] cursor-pointer">
+                        <div>
+                          <div className="text-xs font-semibold text-white">計入相對減碼釋出現金</div>
+                          <div className="text-[11px] text-slate-300">
+                            超配且過熱標的建議減碼回收 +${Math.round(analyzed.totalTrimProceeds).toLocaleString()}
+                          </div>
+                        </div>
+                        <input
+                          type="checkbox"
+                          checked={includeTrimProceeds}
+                          onChange={(e) => setIncludeTrimProceeds(e.target.checked)}
+                          className="w-5 h-5 accent-amber-400 rounded cursor-pointer"
+                        />
+                      </label>
+                    </div>
+                  )}
                 </section>
 
                 {/* 總覽 KPI 2x2 */}
