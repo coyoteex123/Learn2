@@ -246,6 +246,49 @@
       }
     }
 
+    // 判斷目前是否為台股盤中交易時間 (週一至週五 09:00 - 13:30 台灣時間)
+    function isTwMarketOpen() {
+      try {
+        const now = new Date();
+        const twTime = new Date(now.toLocaleString('en-US', { timeZone: 'Asia/Taipei' }));
+        const day = twTime.getDay(); // 0=日, 6=六
+        if (day === 0 || day === 6) return false;
+        const mins = twTime.getHours() * 60 + twTime.getMinutes();
+        return mins >= 9 * 60 && mins <= 13 * 60 + 30;
+      } catch {
+        return false;
+      }
+    }
+
+    // 透過 CORS 代理連線證交所 MIS 即時報價 (同時支援上市 tse 與上櫃 otc)
+    async function fetchTwseLivePrices(tickers) {
+      if (!tickers.length) return null;
+      const channels = tickers.flatMap((t) => [`tse_${t}.tw`, `otc_${t}.tw`]).join('|');
+      const targetUrl = `https://mis.twse.com.tw/stock/api/getStockInfo.jsp?ex_ch=${encodeURIComponent(channels)}&json=1&delay=0&_=${Date.now()}`;
+      const proxyUrl = `https://api.allorigins.win/raw?url=${encodeURIComponent(targetUrl)}`;
+
+      const res = await fetch(proxyUrl, { cache: 'no-store' });
+      if (!res.ok) throw new Error('Network response was not ok');
+      const data = await res.json();
+      if (!data || !Array.isArray(data.msgArray)) return null;
+
+      const priceMap = {};
+      data.msgArray.forEach((row) => {
+        const code = row.c;
+        const z = parseFloat(row.z); // 最近成交價
+        const y = parseFloat(row.y); // 昨收價
+        const b = row.b ? parseFloat(row.b.split('_')[0]) : NaN; // 最佳買價備援
+        const livePrice = !isNaN(z) && z > 0 ? z : (!isNaN(b) && b > 0 ? b : NaN);
+        if (code && !isNaN(livePrice)) {
+          priceMap[code] = {
+            price: livePrice,
+            prevClose: !isNaN(y) && y > 0 ? y : undefined
+          };
+        }
+      });
+      return Object.keys(priceMap).length > 0 ? priceMap : null;
+    }
+
     // Inline SVG Icons (>= 20px touch/visual clarity)
     const IconWallet = () => (
       <svg className="w-5 h-5" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24">
@@ -294,6 +337,8 @@
         typeof saved?.trackInterval === 'number' ? saved.trackInterval : 15
       ); // 0=手動, 5, 15, 30
       const [countdown, setCountdown] = useState(15);
+      const [marketOpen, setMarketOpen] = useState(() => isTwMarketOpen());
+      const [quoteSource, setQuoteSource] = useState(() => (isTwMarketOpen() ? 'live' : 'closed')); // 'live' | 'closed' | 'sim'
       const [flashMap, setFlashMap] = useState({});
       const [filterMode, setFilterMode] = useState('all'); // 'all' | 'buy' | 'trim' | 'overweight'
 
@@ -305,57 +350,50 @@
         const isStandalone = window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone;
         return !isStandalone;
       });
-      const [toast, setToast] = useState(null);
-      const [copiedOrders, setCopiedOrders] = useState(false);
-
-      // 新增標的表單狀態
-      const [newCode, setNewCode] = useState('');
-      const [newShares, setNewShares] = useState(1000);
-      const [newTargetPct, setNewTargetPct] = useState(10);
-
-      // 匯入 JSON 檔案參照
-      const importInputRef = useRef(null);
-      const holdingsRef = useRef(holdings);
-      useEffect(() => {
-        holdingsRef.current = holdings;
-      }, [holdings]);
-
-      const showToast = useCallback((msg) => {
-        setToast(msg);
-        setTimeout(() => {
-          setToast((prev) => (prev === msg ? null : prev));
-        }, 2800);
-      }, []);
-
-      // 自動持久化到 localStorage
-      useEffect(() => {
-        try {
-          localStorage.setItem(
-            STORAGE_KEY,
-            JSON.stringify({
-              idleCash,
-              includeTrimProceeds,
-              holdings,
-              weights,
-              minScore,
-              trackInterval,
-              dismissedInstallTip: !showInstallTip
-            })
-          );
-        } catch {
-          // 忽略儲存限制錯誤
-        }
-      }, [idleCash, includeTrimProceeds, holdings, weights, minScore, trackInterval, showInstallTip]);
-
-      // 單次模擬股價跳動並同步微調布林 %B
+      // 單次連線證交所即時報價（休市或連線失敗時自動降級為模擬備援）
       const triggerPriceTick = useCallback(
-        (manual = false) => {
+        async (manual = false) => {
           const list = holdingsRef.current;
           if (!list.length) return;
-          const nextFlash = {};
+          const isOpen = isTwMarketOpen();
+          setMarketOpen(isOpen);
 
+          // 嘗試連線證交所即時報價
+          try {
+            const tickers = list.map((h) => h.ticker);
+            const liveMap = await fetchTwseLivePrices(tickers);
+            if (liveMap) {
+              const nextFlash = {};
+              const nextHoldings = list.map((item) => {
+                const live = liveMap[item.ticker];
+                if (!live) return item;
+                if (live.price > item.price) nextFlash[item.id] = 'up';
+                else if (live.price < item.price) nextFlash[item.id] = 'down';
+
+                const pctBDelta = ((live.price - item.price) / Math.max(1, item.price)) * 6;
+                const nextPctB = Math.max(0.02, Math.min(0.99, Number((item.bollingerPctB + pctBDelta).toFixed(2))));
+                return {
+                  ...item,
+                  price: live.price,
+                  prevClose: live.prevClose ?? item.prevClose,
+                  bollingerPctB: nextPctB
+                };
+              });
+              setHoldings(nextHoldings);
+              setFlashMap(nextFlash);
+              setQuoteSource(isOpen ? 'live' : 'closed');
+              if (manual) showToast('已連線證交所更新最新報價');
+              setTimeout(() => setFlashMap({}), 900);
+              return;
+            }
+          } catch {
+            // 連線失敗時靜默降級為模擬跳動
+          }
+
+          // 備援：盤中模擬跳動
+          const nextFlash = {};
           const nextHoldings = list.map((item) => {
-            const movePct = (Math.random() - 0.49) * 0.011; // 約 ±0.55% 盤中波動
+            const movePct = (Math.random() - 0.49) * 0.011;
             let nextPrice = roundTwTick(item.price * (1 + movePct));
             if (nextPrice === item.price) {
               const step = item.price >= 100 ? 0.5 : 0.05;
@@ -364,7 +402,7 @@
             if (nextPrice > item.price) nextFlash[item.id] = 'up';
             else if (nextPrice < item.price) nextFlash[item.id] = 'down';
 
-            const pctBDelta = (nextPrice - item.price) / Math.max(1, item.price) * 6;
+            const pctBDelta = ((nextPrice - item.price) / Math.max(1, item.price)) * 6;
             const nextPctB = Math.max(0.02, Math.min(0.99, Number((item.bollingerPctB + pctBDelta).toFixed(2))));
 
             return {
@@ -376,7 +414,8 @@
 
           setHoldings(nextHoldings);
           setFlashMap(nextFlash);
-          if (manual) showToast('已更新最新模擬報價與布林通道 %B');
+          setQuoteSource(isOpen ? 'sim' : 'closed');
+          if (manual) showToast(isOpen ? '連線逾時，已切換模擬報價' : '目前非盤中 (09:00-13:30)，已更新模擬報價');
 
           setTimeout(() => {
             setFlashMap({});
@@ -385,7 +424,7 @@
         [showToast]
       );
 
-      // 自動追蹤計時器
+      // 自動追蹤計時器（僅於台股盤中 09:00-13:30 自動連線更新）
       useEffect(() => {
         setCountdown(trackInterval > 0 ? trackInterval : 0);
       }, [trackInterval]);
@@ -393,6 +432,12 @@
       useEffect(() => {
         if (trackInterval <= 0) return;
         const id = setInterval(() => {
+          const isOpen = isTwMarketOpen();
+          setMarketOpen(isOpen);
+          if (!isOpen) {
+            setQuoteSource('closed');
+            return;
+          }
           setCountdown((c) => {
             if (c <= 1) {
               triggerPriceTick(false);
@@ -749,11 +794,19 @@
           <header className="sticky top-0 z-20 bg-iosBg/90 backdrop-blur-md border-b border-iosLine safe-top px-4 pb-3 flex items-center justify-between">
             <div>
               <div className="flex items-center gap-2">
-                <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
+                <span
+                  className={`w-2 h-2 rounded-full ${
+                    marketOpen ? 'bg-emerald-400 animate-pulse' : 'bg-amber-400'
+                  }`}
+                ></span>
                 <h1 className="text-base font-bold tracking-tight">台股量化庫存決策</h1>
               </div>
               <p className="text-[11px] text-slate-400 mt-0.5">
-                {trackInterval > 0 ? `自動追蹤 ${trackInterval}s (${countdown}s)` : '手動追蹤模式'}・本機自動存檔
+                {marketOpen
+                  ? trackInterval > 0
+                    ? `盤中即時連線 ${trackInterval}s (${countdown}s) ・${quoteSource === 'live' ? '證交所報價' : '模擬備援'}`
+                    : '盤中手動更新模式'
+                  : '休市中 (09:00-13:30 自動連線)'}
               </p>
             </div>
             <div className="flex items-center gap-2">
