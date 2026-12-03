@@ -371,6 +371,7 @@
           twseData.msgArray.forEach((row) => {
             if (!row) return;
             const code = String(row.c || '').trim();
+            const stockName = String(row.n || '').trim();
             const z = parseFloat(row.z);
             const y = parseFloat(row.y);
             const b = row.b ? parseFloat(String(row.b).split('_')[0]) : NaN;
@@ -379,6 +380,7 @@
               priceMap[code] = {
                 price: livePrice,
                 prevClose: !Number.isNaN(y) && y > 0 ? y : undefined,
+                name: stockName || undefined,
                 source: 'twse'
               };
             }
@@ -403,18 +405,23 @@
               : (meta && typeof meta.previousClose === 'number' && meta.previousClose > 0
                 ? meta.previousClose
                 : undefined);
+            const yfName = meta && (meta.shortName || meta.longName)
+              ? String(meta.shortName || meta.longName).trim()
+              : undefined;
             const tech = calcBollingerAndKline(quoteObj, yfPrice || (priceMap[code] && priceMap[code].price));
 
             if (!priceMap[code] && yfPrice) {
               priceMap[code] = {
                 price: yfPrice,
                 prevClose: yfPrevClose,
+                name: yfName,
                 source: 'yahoo',
                 tech
               };
               break;
             } else if (priceMap[code]) {
               if (tech) priceMap[code].tech = tech;
+              if (!priceMap[code].name && yfName) priceMap[code].name = yfName;
               if (yfPrevClose) {
                 priceMap[code].prevClose = yfPrevClose;
                 priceMap[code].source = 'yahoo';
@@ -580,6 +587,7 @@
 
                 return {
                   ...item,
+                  name: live.name && (item.name.startsWith('台股 ') || !item.name) ? live.name : item.name,
                   price: live.price,
                   prevClose: live.prevClose ?? item.prevClose,
                   bollingerPctB: live.tech ? live.tech.pctB : nextPctB,
