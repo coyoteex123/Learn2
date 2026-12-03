@@ -238,13 +238,7 @@
       }
     };
 
-    const INITIAL_HOLDINGS = [
-      { id: 'h-2330', ...PRESET_DB['2330'], shares: 2500, targetPct: 30 },
-      { id: 'h-00981A', ...PRESET_DB['00981A'], shares: 120000, targetPct: 22 },
-      { id: 'h-0050', ...PRESET_DB['0050'], shares: 7000, targetPct: 20 },
-      { id: 'h-00909', ...PRESET_DB['00909'], shares: 65000, targetPct: 12 },
-      { id: 'h-2317', ...PRESET_DB['2317'], shares: 4000, targetPct: 16 }
-    ];
+    const INITIAL_HOLDINGS = [];
 
     function formatLotsAndShares(shares) {
       const s = Math.max(0, Math.floor(Number(shares) || 0));
@@ -404,10 +398,10 @@
             const yfPrice = meta && typeof meta.regularMarketPrice === 'number' && meta.regularMarketPrice > 0
               ? meta.regularMarketPrice
               : null;
-            const yfPrevClose = meta && typeof meta.previousClose === 'number' && meta.previousClose > 0
-              ? meta.previousClose
-              : (meta && typeof meta.chartPreviousClose === 'number' && meta.chartPreviousClose > 0
-                ? meta.chartPreviousClose
+            const yfPrevClose = meta && typeof meta.chartPreviousClose === 'number' && meta.chartPreviousClose > 0
+              ? meta.chartPreviousClose
+              : (meta && typeof meta.previousClose === 'number' && meta.previousClose > 0
+                ? meta.previousClose
                 : undefined);
             const tech = calcBollingerAndKline(quoteObj, yfPrice || (priceMap[code] && priceMap[code].price));
 
@@ -423,6 +417,7 @@
               if (tech) priceMap[code].tech = tech;
               if (yfPrevClose) {
                 priceMap[code].prevClose = yfPrevClose;
+                priceMap[code].source = 'yahoo';
               }
               break;
             }
@@ -974,13 +969,13 @@
       };
 
       const handleResetDefaults = () => {
-        setIdleCash(2500000);
+        setIdleCash(0);
         setIncludeTrimProceeds(true);
-        setHoldings(INITIAL_HOLDINGS);
+        setHoldings([]);
         setWeights({ valuation: 35, fcf: 25, growth: 20, kline: 20 });
         setMinScore(55);
         setTrackInterval(15);
-        showToast('已重設為預設範例');
+        showToast('已清空組合與設定');
       };
 
       const buyList = useMemo(
@@ -1291,8 +1286,8 @@
                   })}
 
                   {filteredItems.length === 0 && (
-                    <div className="rounded-2xl bg-white dark:bg-iosCard border border-slate-200 dark:border-iosLine p-8 text-center text-xs text-slate-400">
-                      目前此篩選條件下沒有符合的標的
+                    <div className="rounded-2xl bg-white dark:bg-iosCard border border-slate-200 dark:border-iosLine p-8 text-center text-xs text-slate-500 dark:text-slate-400">
+                      尚未加入股票或 ETF，請點擊上方「+ 新增」加入標的
                     </div>
                   )}
                 </section>
@@ -1594,21 +1589,21 @@
                   <ul className="space-y-1.5 text-slate-600 dark:text-slate-300 leading-relaxed list-disc pl-4">
                     <li>
                       <span className="font-bold text-slate-800 dark:text-slate-100">臺灣證券交易所 MIS 即時行情：</span>
-                      抓取上市／上櫃股票即時成交價與昨收參考價。
+                      抓取上市／上櫃股票即時成交價。
                     </li>
                     <li>
                       <span className="font-bold text-slate-800 dark:text-slate-100">Yahoo 財經行情與歷史日線 (v8 chart)：</span>
-                      抓取台股 (.TW / .TWO) 最新價格與近 1 個月日 K 線（開、高、低、收），用於計算 20 日布林通道 (%B) 與 K 線型態分數。
+                      抓取台股 (.TW / .TWO) 最新價格、基準收盤價與近 1 個月日 K 線，計算漲跌幅度、20 日布林通道 (%B) 與 K 線型態分數。
                     </li>
                     <li>
                       <span className="font-bold text-slate-800 dark:text-slate-100">籌碼 K 線等原生 App 說明：</span>
-                      籌碼 K 線屬於封閉式手機 App／專屬付費接口，瀏覽器網頁無法直接跨 App 讀取其內部籌碼資料；目前網頁僅連線公開行情網頁與歷史日線。
+                      封閉式 App 無法由網頁直接跨 App 讀取資料，本工具僅連線公開行情與歷史日線。
                     </li>
                   </ul>
                 </section>
 
                 <section className="rounded-2xl bg-white dark:bg-iosCard border border-slate-200 dark:border-iosLine p-4 space-y-2.5">
-                  <h2 className="text-sm font-bold text-slate-900 dark:text-white mb-1">資料備份與還原</h2>
+                  <h2 className="text-sm font-bold text-slate-900 dark:text-white mb-1">資料備份與清空</h2>
                   <div className="grid grid-cols-2 gap-2.5">
                     <button
                       type="button"
@@ -1637,7 +1632,7 @@
                     onClick={handleResetDefaults}
                     className="w-full min-h-[44px] rounded-xl bg-rose-500/15 active:bg-rose-500/25 border border-rose-500/30 text-xs font-bold text-rose-600 dark:text-rose-300"
                   >
-                    重設為預設範例組合
+                    清空目前組合
                   </button>
                 </section>
               </div>
