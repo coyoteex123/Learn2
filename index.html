@@ -98,10 +98,10 @@
         type: 'stock',
         price: 1065,
         prevClose: 1054,
-        estEpsOrDiv: 112.24, // 前三季累計 78.75 + Q4 市場推估約 33.49
+        estEpsOrDiv: 78.75, // 前三季累計實際 EPS（可依最新市場推估更新）
         fairPeOrYield: 22.0,
         fcfScore: 5,
-        yoyGrowth: 44.0,
+        yoyGrowth: 32.5,
         bollingerPctB: 0.42,
         bbUpper: null,
         bbMiddle: null,
@@ -153,10 +153,10 @@
         type: 'stock',
         price: 214.0,
         prevClose: 211.5,
-        estEpsOrDiv: 17.68, // 已公布季度累計 + 市場推估 Q4 全年共識
+        estEpsOrDiv: 14.8,
         fairPeOrYield: 16.0,
         fcfScore: 4,
-        yoyGrowth: 40.4,
+        yoyGrowth: 21.0,
         bollingerPctB: 0.28,
         bbUpper: null,
         bbMiddle: null,
@@ -169,7 +169,7 @@
         type: 'stock',
         price: 1320,
         prevClose: 1305,
-        estEpsOrDiv: 73.43, // 已公布季度累計 + 市場推估 Q4 全年共識
+        estEpsOrDiv: 68.0,
         fairPeOrYield: 20.5,
         fcfScore: 5,
         yoyGrowth: 26.4,
@@ -281,7 +281,7 @@
 
     // 連線證交所 MIS 與 Yahoo Finance (v8 chart 免驗證接口) 抓取真實台股報價與 20 日布林通道
     async function fetchTwseLivePrices(tickers) {
-      if (!tickers.length) return null;
+      if (!Array.isArray(tickers) || tickers.length === 0) return null;
       const priceMap = {};
 
       const proxyGenerators = [
@@ -290,14 +290,14 @@
         (u) => `https://api.codetabs.com/v1/proxy?quest=${encodeURIComponent(u)}`
       ];
 
-      async function fetchWithProxies(targetUrl, timeoutMs = 4500) {
+      async function fetchWithProxies(targetUrl, timeoutMs = 5000) {
         for (const makeProxy of proxyGenerators) {
           try {
             const controller = new AbortController();
             const timer = setTimeout(() => controller.abort(), timeoutMs);
             const res = await fetch(makeProxy(targetUrl), { cache: 'no-store', signal: controller.signal });
             clearTimeout(timer);
-            if (!res.ok) continue;
+            if (!res || !res.ok) continue;
             return await res.json();
           } catch {
             // 嘗試下一組代理
@@ -306,57 +306,71 @@
         return null;
       }
 
-      // 1. 證交所 MIS 即時報價 (盤中優先)
-      const channels = tickers.flatMap((t) => [`tse_${t}.tw`, `otc_${t}.tw`]).join('|');
-      const twseUrl = `https://mis.twse.com.tw/stock/api/getStockInfo.jsp?ex_ch=${encodeURIComponent(channels)}&json=1&delay=0&_=${Date.now()}`;
-      const twseData = await fetchWithProxies(twseUrl, 3500);
-      if (twseData && Array.isArray(twseData.msgArray)) {
-        twseData.msgArray.forEach((row) => {
-          const code = row.c;
-          const z = parseFloat(row.z);
-          const y = parseFloat(row.y);
-          const b = row.b ? parseFloat(row.b.split('_')[0]) : NaN;
-          const livePrice = !Number.isNaN(z) && z > 0 ? z : !Number.isNaN(b) && b > 0 ? b : NaN;
-          if (code && !Number.isNaN(livePrice) && livePrice > 0) {
-            priceMap[code] = {
-              price: livePrice,
-              prevClose: !Number.isNaN(y) && y > 0 ? y : undefined,
-              source: 'twse'
-            };
-          }
-        });
-      }
+      try {
+        // 1. 證交所 MIS 即時報價
+        const channels = tickers.flatMap((t) => [`tse_${t}.tw`, `otc_${t}.tw`]).join('|');
+        const twseUrl = `https://mis.twse.com.tw/stock/api/getStockInfo.jsp?ex_ch=${encodeURIComponent(channels)}&json=1&delay=0&_=${Date.now()}`;
+        const twseData = await fetchWithProxies(twseUrl, 4500);
+        if (twseData && Array.isArray(twseData.msgArray)) {
+          twseData.msgArray.forEach((row) => {
+            if (!row) return;
+            const code = String(row.c || '').trim();
+            const z = parseFloat(row.z);
+            const y = parseFloat(row.y);
+            const b = row.b ? parseFloat(String(row.b).split('_')[0]) : NaN;
+            const livePrice = !Number.isNaN(z) && z > 0 ? z : !Number.isNaN(b) && b > 0 ? b : NaN;
+            if (code && !Number.isNaN(livePrice) && livePrice > 0) {
+              priceMap[code] = {
+                price: livePrice,
+                prevClose: !Number.isNaN(y) && y > 0 ? y : undefined,
+                source: 'twse'
+              };
+            }
+          });
+        }
 
-      // 2. Yahoo Finance v8 chart 接口（免驗證，抓取近 1 個月日線計算真實 20 日布林通道與補齊收盤價）
-      const missingTickers = tickers;
-      await Promise.all(
-        missingTickers.map(async (code) => {
+        // 2. 依序抓取 Yahoo Finance v8 chart 取得最新收盤價與近 20 日布林通道（避免併發觸發代理限流）
+        for (const code of tickers) {
+          let resolved = false;
           for (const suffix of ['.TW', '.TWO']) {
             const yfUrl = `https://query1.finance.yahoo.com/v8/finance/chart/${code}${suffix}?interval=1d&range=1mo`;
-            const data = await fetchWithProxies(yfUrl, 4500);
-            const result = data?.chart?.result?.[0];
-            const meta = result?.meta;
-            const closes = result?.indicators?.quote?.[0]?.close;
+            const data = await fetchWithProxies(yfUrl, 5000);
+            const result = data && data.chart && Array.isArray(data.chart.result) ? data.chart.result[0] : null;
+            const meta = result ? result.meta : null;
+            const closes = result && result.indicators && Array.isArray(result.indicators.quote) && result.indicators.quote[0]
+              ? result.indicators.quote[0].close
+              : null;
+
             const yfPrice = meta && typeof meta.regularMarketPrice === 'number' && meta.regularMarketPrice > 0
               ? meta.regularMarketPrice
               : null;
-            const bb = calcBollingerFromCloses(closes, yfPrice);
+            const bb = calcBollingerFromCloses(closes, yfPrice || (priceMap[code] && priceMap[code].price));
 
             if (!priceMap[code] && yfPrice) {
               priceMap[code] = {
                 price: yfPrice,
-                prevClose: typeof meta.chartPreviousClose === 'number' ? meta.chartPreviousClose : undefined,
+                prevClose: typeof meta.chartPreviousClose === 'number' && meta.chartPreviousClose > 0 ? meta.chartPreviousClose : undefined,
                 source: 'yahoo',
                 bb
               };
+              resolved = true;
               break;
-            } else if (priceMap[code] && bb) {
-              priceMap[code].bb = bb;
+            } else if (priceMap[code]) {
+              if (bb) priceMap[code].bb = bb;
+              if (!priceMap[code].prevClose && meta && typeof meta.chartPreviousClose === 'number' && meta.chartPreviousClose > 0) {
+                priceMap[code].prevClose = meta.chartPreviousClose;
+              }
+              resolved = true;
               break;
             }
           }
-        })
-      );
+          if (!resolved && priceMap[code]) {
+            // 已由證交所取得報價
+          }
+        }
+      } catch {
+        return Object.keys(priceMap).length > 0 ? priceMap : null;
+      }
 
       return Object.keys(priceMap).length > 0 ? priceMap : null;
     }
@@ -583,13 +597,17 @@
           let metricVal = 0;
           let safetyMarginPct = 0;
           if (h.type === 'stock') {
-            metricVal = h.estEpsOrDiv > 0 ? h.price / h.estEpsOrDiv : 0;
-            safetyMarginPct =
-              h.fairPeOrYield > 0 ? ((h.fairPeOrYield - metricVal) / h.fairPeOrYield) * 100 : 0;
+            // 預估本益比 = 最新市價 / 預估 EPS
+            const safeEps = typeof h.estEpsOrDiv === 'number' && h.estEpsOrDiv > 0 ? h.estEpsOrDiv : 1;
+            metricVal = h.price / safeEps;
+            const safeFairPe = typeof h.fairPeOrYield === 'number' && h.fairPeOrYield > 0 ? h.fairPeOrYield : 20;
+            safetyMarginPct = ((safeFairPe - metricVal) / safeFairPe) * 100;
           } else {
-            metricVal = h.price > 0 ? (h.estEpsOrDiv / h.price) * 100 : 0;
-            safetyMarginPct =
-              h.fairPeOrYield > 0 ? ((metricVal - h.fairPeOrYield) / h.fairPeOrYield) * 100 : 0;
+            // ETF 預估殖利率 = (預估年配息 / 最新市價) * 100
+            const safeDiv = typeof h.estEpsOrDiv === 'number' && h.estEpsOrDiv > 0 ? h.estEpsOrDiv : 0;
+            metricVal = h.price > 0 ? (safeDiv / h.price) * 100 : 0;
+            const safeTargetYield = typeof h.fairPeOrYield === 'number' && h.fairPeOrYield > 0 ? h.fairPeOrYield : 5;
+            safetyMarginPct = ((metricVal - safeTargetYield) / safeTargetYield) * 100;
           }
 
           const valScore = Math.max(20, Math.min(100, 70 + safetyMarginPct * 1.5));
@@ -1173,7 +1191,7 @@
                           </div>
                           <div className="bg-slate-50 dark:bg-slate-900/70 rounded-xl py-1.5 px-2">
                             <div className="text-[10px] text-slate-500 dark:text-slate-400">
-                              {item.type === 'stock' ? '即時本益比' : '即時殖利率'}
+                              {item.type === 'stock' ? '預估本益比' : '預估殖利率'}
                             </div>
                             <div className="font-mono font-bold text-sm text-slate-800 dark:text-slate-200">
                               {item.type === 'stock'
