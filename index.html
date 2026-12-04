@@ -90,7 +90,6 @@
 
     const STORAGE_KEY = 'tw_quant_iphone_pwa_v1';
 
-    // 內建台股與 ETF 基準資料庫
     const PRESET_DB = {
       '2330': {
         ticker: '2330',
@@ -260,7 +259,6 @@
       }
     }
 
-    // 判斷台股盤中時間（週一至週五 09:00 ~ 13:30 台灣時間 UTC+8）
     function isTwMarketOpen(now = new Date()) {
       const utcMs = now.getTime() + now.getTimezoneOffset() * 60000;
       const twDate = new Date(utcMs + 8 * 3600000);
@@ -270,7 +268,6 @@
       return mins >= 9 * 60 && mins <= 13 * 60 + 30;
     }
 
-    // 依近 20 日高低收盤價計算真實布林通道 (20MA, ±2 SD)、%B 與 K 線型態分數
     function calcBollingerAndKline(quoteObj, latestPrice) {
       const closes = Array.isArray(quoteObj?.close)
         ? quoteObj.close.filter((v) => typeof v === 'number' && v > 0)
@@ -336,7 +333,6 @@
       };
     }
 
-    // 連線證交所 MIS 與 Yahoo Finance 抓取真實台股報價、20 日布林通道與 K 線型態
     async function fetchTwseLivePrices(tickers) {
       if (!Array.isArray(tickers) || tickers.length === 0) return null;
       const priceMap = {};
@@ -348,7 +344,7 @@
         { make: (u) => `https://api.codetabs.com/v1/proxy?quest=${encodeURIComponent(u)}`, wrapped: false }
       ];
 
-      async function fetchWithProxies(targetUrl, timeoutMs = 8000) {
+      async function fetchWithProxies(targetUrl, timeoutMs = 4500) {
         const requests = proxyConfigs.map(async (cfg) => {
           const controller = new AbortController();
           const timer = setTimeout(() => controller.abort(), timeoutMs);
@@ -378,7 +374,7 @@
       try {
         const channels = tickers.flatMap((t) => [`tse_${t}.tw`, `otc_${t}.tw`]).join('|');
         const twseUrl = `https://mis.twse.com.tw/stock/api/getStockInfo.jsp?ex_ch=${encodeURIComponent(channels)}&json=1&delay=0&_=${Date.now()}`;
-        const twseData = await fetchWithProxies(twseUrl, 8000);
+        const twseData = await fetchWithProxies(twseUrl, 4500);
         if (twseData && Array.isArray(twseData.msgArray)) {
           twseData.msgArray.forEach((row) => {
             if (!row) return;
@@ -389,16 +385,7 @@
             }
             const z = parseFloat(row.z);
             const y = parseFloat(row.y);
-            const b = row.b ? parseFloat(String(row.b).split('_')[0]) : NaN;
-            const a = row.a ? parseFloat(String(row.a).split('_')[0]) : NaN;
-            const livePrice =
-              !Number.isNaN(z) && z > 0
-                ? z
-                : !Number.isNaN(b) && b > 0
-                ? b
-                : !Number.isNaN(a) && a > 0
-                ? a
-                : NaN;
+            const livePrice = !Number.isNaN(z) && z > 0 ? z : NaN;
             if (code && !Number.isNaN(livePrice) && livePrice > 0) {
               priceMap[code] = {
                 price: livePrice,
@@ -410,73 +397,63 @@
           });
         }
 
-        for (let i = 0; i < tickers.length; i += 2) {
-          const batch = tickers.slice(i, i + 2);
-          await Promise.all(
-            batch.map(async (code) => {
-              for (const suffix of ['.TW', '.TWO']) {
-                const yfUrl = `https://query1.finance.yahoo.com/v8/finance/chart/${code}${suffix}?interval=1d&range=1mo&_=${Date.now()}`;
-                let data = await fetchWithProxies(yfUrl, 8000);
-                if (!data || !data.chart || !Array.isArray(data.chart.result) || !data.chart.result[0]) {
-                  const yfUrl2 = `https://query2.finance.yahoo.com/v8/finance/chart/${code}${suffix}?interval=1d&range=1mo&_=${Date.now()}`;
-                  data = await fetchWithProxies(yfUrl2, 8000);
+        await Promise.all(
+          tickers.map(async (code) => {
+            const suffixes = code.startsWith('00') || /^[1-9]\d{3}$/.test(code) ? ['.TW', '.TWO'] : ['.TWO', '.TW'];
+            for (const suffix of suffixes) {
+              const yfUrl = `https://query1.finance.yahoo.com/v8/finance/chart/${code}${suffix}?interval=1d&range=1mo&_=${Date.now()}`;
+              const data = await fetchWithProxies(yfUrl, 4200);
+              const result = data && data.chart && Array.isArray(data.chart.result) ? data.chart.result[0] : null;
+              if (!result) continue;
+
+              const meta = result.meta || null;
+              const quoteObj =
+                result.indicators && Array.isArray(result.indicators.quote) && result.indicators.quote[0]
+                  ? result.indicators.quote[0]
+                  : null;
+              const validCloses = Array.isArray(quoteObj?.close)
+                ? quoteObj.close.filter((v) => typeof v === 'number' && v > 0)
+                : [];
+              const lastClose = validCloses.length > 0 ? validCloses[validCloses.length - 1] : null;
+
+              const yfPrice =
+                meta && typeof meta.regularMarketPrice === 'number' && meta.regularMarketPrice > 0
+                  ? meta.regularMarketPrice
+                  : lastClose;
+              const yfPrevClose =
+                meta && typeof meta.chartPreviousClose === 'number' && meta.chartPreviousClose > 0
+                  ? meta.chartPreviousClose
+                  : meta && typeof meta.previousClose === 'number' && meta.previousClose > 0
+                  ? meta.previousClose
+                  : undefined;
+              const yfName =
+                meta && (meta.shortName || meta.longName)
+                  ? String(meta.shortName || meta.longName).trim()
+                  : undefined;
+              const resolvedName = twseNames[code] || yfName;
+              const tech = calcBollingerAndKline(quoteObj, yfPrice || (priceMap[code] && priceMap[code].price));
+
+              if (!priceMap[code] && yfPrice) {
+                priceMap[code] = {
+                  price: yfPrice,
+                  prevClose: yfPrevClose,
+                  name: resolvedName,
+                  source: 'yahoo',
+                  tech
+                };
+                break;
+              } else if (priceMap[code]) {
+                if (tech) priceMap[code].tech = tech;
+                if (twseNames[code]) priceMap[code].name = twseNames[code];
+                else if (!priceMap[code].name && yfName) priceMap[code].name = yfName;
+                if (priceMap[code].source !== 'twse' && yfPrevClose) {
+                  priceMap[code].prevClose = yfPrevClose;
                 }
-                const result = data && data.chart && Array.isArray(data.chart.result) ? data.chart.result[0] : null;
-                if (!result) continue;
-
-                const meta = result.meta || null;
-                const quoteObj =
-                  result.indicators && Array.isArray(result.indicators.quote) && result.indicators.quote[0]
-                    ? result.indicators.quote[0]
-                    : null;
-                const validCloses = Array.isArray(quoteObj?.close)
-                  ? quoteObj.close.filter((v) => typeof v === 'number' && v > 0)
-                  : [];
-                const lastClose = validCloses.length > 0 ? validCloses[validCloses.length - 1] : null;
-
-                const yfPrice =
-                  meta && typeof meta.regularMarketPrice === 'number' && meta.regularMarketPrice > 0
-                    ? meta.regularMarketPrice
-                    : lastClose;
-                const yfPrevClose =
-                  meta && typeof meta.chartPreviousClose === 'number' && meta.chartPreviousClose > 0
-                    ? meta.chartPreviousClose
-                    : meta && typeof meta.previousClose === 'number' && meta.previousClose > 0
-                    ? meta.previousClose
-                    : undefined;
-                const yfName =
-                  meta && (meta.shortName || meta.longName)
-                    ? String(meta.shortName || meta.longName).trim()
-                    : undefined;
-                const resolvedName = twseNames[code] || yfName;
-                const tech = calcBollingerAndKline(quoteObj, yfPrice || (priceMap[code] && priceMap[code].price));
-
-                if (!priceMap[code] && yfPrice) {
-                  priceMap[code] = {
-                    price: yfPrice,
-                    prevClose: yfPrevClose,
-                    name: resolvedName,
-                    source: 'yahoo',
-                    tech
-                  };
-                  break;
-                } else if (priceMap[code]) {
-                  if (tech) priceMap[code].tech = tech;
-                  if (twseNames[code]) priceMap[code].name = twseNames[code];
-                  else if (!priceMap[code].name && yfName) priceMap[code].name = yfName;
-                  if (yfPrevClose) {
-                    priceMap[code].prevClose = yfPrevClose;
-                    priceMap[code].source = 'yahoo';
-                  }
-                  break;
-                }
+                break;
               }
-            })
-          );
-          if (i + 2 < tickers.length) {
-            await new Promise((r) => setTimeout(r, 150));
-          }
-        }
+            }
+          })
+        );
       } catch {
         return Object.keys(priceMap).length > 0 ? priceMap : null;
       }
@@ -484,7 +461,6 @@
       return Object.keys(priceMap).length > 0 ? priceMap : null;
     }
 
-    // 讀取 GitHub 倉庫中的 CSV 或 Google 試算表發布 CSV（支援代號、名稱、現價、昨收、股數、目標比例）
     async function fetchCsvSheetData(csvUrl) {
       if (!csvUrl || !csvUrl.trim()) return null;
       const controller = new AbortController();
@@ -578,7 +554,6 @@
       const [theme, setTheme] = useState(() =>
         saved?.theme === 'light' ? 'light' : 'dark'
       );
-      // 預設支援同 GitHub 倉庫的 holdings.csv，也可填寫自訂 CSV 網址
       const [sheetSourceUrl, setSheetSourceUrl] = useState(() =>
         typeof saved?.sheetSourceUrl === 'string'
           ? saved.sheetSourceUrl
@@ -653,7 +628,6 @@
         }
       }, [idleCash, includeTrimProceeds, holdings, weights, minScore, trackInterval, theme, sheetSourceUrl, showInstallTip]);
 
-      // 自動同步 GitHub / CSV 清單並抓取最新報價、布林通道與 K 線數據
       const triggerPriceTick = useCallback(
         async (manual = false) => {
           if (refreshLockRef.current) {
@@ -673,8 +647,8 @@
             if (Array.isArray(csvRows) && csvRows.length > 0) {
               csvRows.forEach((row) => {
                 csvByCode[row.ticker] = row;
-                const exists = baseList.some((h) => h.ticker === row.ticker);
-                if (!exists) {
+                const existingIdx = baseList.findIndex((h) => h.ticker === row.ticker);
+                if (existingIdx === -1) {
                   const preset = PRESET_DB[row.ticker];
                   baseList.push({
                     id: `h-${row.ticker}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
@@ -682,7 +656,7 @@
                     name: row.name || preset?.name || `台股 ${row.ticker}`,
                     type: row.ticker.startsWith('00') ? 'etf' : 'stock',
                     price: row.price ?? preset?.price ?? 100,
-                    prevClose: row.prevClose ?? preset?.prevClose ?? 100,
+                    prevClose: row.prevClose ?? preset?.prevClose ?? row.price ?? 100,
                     estEpsOrDiv: preset?.estEpsOrDiv ?? (row.ticker.startsWith('00') ? 5 : 6),
                     fairPeOrYield: preset?.fairPeOrYield ?? (row.ticker.startsWith('00') ? 5 : 16),
                     fcfScore: preset?.fcfScore ?? 4,
@@ -694,6 +668,16 @@
                     shares: row.shares ?? 0,
                     targetPct: row.targetPct ?? 10
                   });
+                } else {
+                  const cur = baseList[existingIdx];
+                  baseList[existingIdx] = {
+                    ...cur,
+                    name: row.name || cur.name,
+                    price: row.price ?? cur.price,
+                    prevClose: row.prevClose ?? cur.prevClose,
+                    shares: typeof row.shares === 'number' && !cur._userEditedShares ? row.shares : cur.shares,
+                    targetPct: typeof row.targetPct === 'number' && !cur._userEditedTarget ? row.targetPct : cur.targetPct
+                  };
                 }
               });
             }
@@ -702,6 +686,8 @@
               setHoldings([]);
               return;
             }
+
+            setHoldings(baseList);
 
             const tickers = baseList.map((h) => h.ticker);
             const liveMap = await fetchTwseLivePrices(tickers);
@@ -764,7 +750,6 @@
         [showToast, sheetSourceUrl]
       );
 
-      // 開啟 App 時自動同步一次
       useEffect(() => {
         triggerPriceTick(false);
       }, [triggerPriceTick]);
@@ -996,7 +981,6 @@
         }
       };
 
-      // 新增標的後自動觸發一次報價抓取
       const handleAddAsset = (codeOverride = null) => {
         const rawCode = (codeOverride ?? newCode).trim().toUpperCase();
         if (!rawCode) {
@@ -1045,7 +1029,6 @@
         setTimeout(() => triggerPriceTick(false), 150);
       };
 
-      // 匯出包含最新代號、股數與目標比例的 CSV，方便直接上傳至 GitHub 倉庫
       const handleDownloadGithubCsv = () => {
         const header = '代號,名稱,現價,昨收,持有股數,目標配置%';
         const rows = holdings.map(
@@ -1234,7 +1217,6 @@
           <main className="px-4 pt-3 safe-bottom-content space-y-4">
             {activeTab === 'portfolio' && (
               <>
-                {/* 可投入閒置現金高亮卡 */}
                 <section className="rounded-2xl bg-gradient-to-br from-slate-900 via-blue-950/70 to-emerald-950/60 border border-amber-400/50 p-3.5 shadow-lg">
                   <div
                     onClick={() => setCashExpanded((v) => !v)}
@@ -1316,7 +1298,6 @@
                   )}
                 </section>
 
-                {/* 總覽 KPI 2x2 */}
                 <section className="grid grid-cols-2 gap-2.5">
                   <div className="rounded-2xl bg-white dark:bg-iosCard border border-slate-200 dark:border-iosLine p-3">
                     <div className="text-[11px] text-slate-500 dark:text-slate-400">庫存市值</div>
@@ -1344,7 +1325,6 @@
                   </div>
                 </section>
 
-                {/* 全部篩選與集中「+ 新增」按鈕 */}
                 <div className="flex items-center justify-between gap-2 pb-1">
                   <button
                     type="button"
@@ -1361,7 +1341,6 @@
                   </button>
                 </div>
 
-                {/* 直向標的卡片列表 */}
                 <section className="space-y-3">
                   {filteredItems.map((item) => {
                     const flashCls =
@@ -1481,7 +1460,6 @@
               </>
             )}
 
-            {/* TAB 2: 下單清單 */}
             {activeTab === 'orders' && (
               <div className="space-y-4">
                 <div className="flex items-center justify-between">
@@ -1584,7 +1562,6 @@
               </div>
             )}
 
-            {/* TAB 3: 追蹤與權重 */}
             {activeTab === 'settings' && (
               <div className="space-y-4">
                 <section className="rounded-2xl bg-white dark:bg-iosCard border border-slate-200 dark:border-iosLine p-4 space-y-3">
@@ -1736,7 +1713,6 @@
                   </div>
                 </section>
 
-                {/* 評分算法與評分標準說明 */}
                 <section className="rounded-2xl bg-white dark:bg-iosCard border border-slate-200 dark:border-iosLine p-4 space-y-2.5 text-xs">
                   <h2 className="text-sm font-bold text-slate-900 dark:text-white">綜合評分公式與評分標準</h2>
                   <p className="text-slate-600 dark:text-slate-300 leading-relaxed font-mono bg-slate-50 dark:bg-slate-900/80 p-2.5 rounded-xl border border-slate-200 dark:border-iosLine">
@@ -1770,11 +1746,10 @@
                   </ul>
                 </section>
 
-                {/* GitHub 倉庫表格 / CSV 自動同步設定 */}
                 <section className="rounded-2xl bg-white dark:bg-iosCard border border-slate-200 dark:border-iosLine p-4 space-y-2.5 text-xs">
                   <h2 className="text-sm font-bold text-slate-900 dark:text-white">GitHub 表格 / CSV 自動同步</h2>
                   <p className="text-slate-600 dark:text-slate-300 leading-relaxed">
-                    瀏覽器無法直接改寫您 GitHub 裡的檔案，但可由下方自動讀取同倉庫的 <span className="font-mono font-bold">./holdings.csv</span> 或您指定的 CSV 連結。每次按「+ 新增」或「刷新報價」皆會自動同步。
+                    瀏覽器無法直接改寫您 GitHub 裡的檔案，但可由下方自動讀取同倉庫的 <span className="font-mono font-bold">./holdings.csv</span> 或您發布的 Google 試算表 CSV 連結（最穩定、免代理）。
                   </p>
                   <input
                     type="text"
@@ -1801,7 +1776,6 @@
                   </div>
                 </section>
 
-                {/* 真實數據抓取對象與來源說明 */}
                 <section className="rounded-2xl bg-white dark:bg-iosCard border border-slate-200 dark:border-iosLine p-4 space-y-2.5 text-xs">
                   <h2 className="text-sm font-bold text-slate-900 dark:text-white">真實數據抓取對象與來源</h2>
                   <ul className="space-y-1.5 text-slate-600 dark:text-slate-300 leading-relaxed list-disc pl-4">
@@ -1814,8 +1788,8 @@
                       抓取台股 (.TW / .TWO) 最新價格、基準收盤價與近 1 個月日 K 線，計算漲跌幅度、20 日布林通道 (%B) 與 K 線型態分數。
                     </li>
                     <li>
-                      <span className="font-bold text-slate-800 dark:text-slate-100">籌碼 K 線等原生 App 說明：</span>
-                      封閉式 App 無法由網頁直接跨 App 讀取資料，本工具僅連線公開行情與歷史日線。
+                      <span className="font-bold text-slate-800 dark:text-slate-100">Google 試算表 CSV 同步：</span>
+                      若於上方設定 Google 試算表發布連結，可透過 <span className="font-mono">=GOOGLEFINANCE</span> 雲端抓價，免代理且速度最快。
                     </li>
                   </ul>
                 </section>
