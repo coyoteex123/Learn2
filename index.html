@@ -336,7 +336,7 @@
       };
     }
 
-    // 連線證交所 MIS 與 Yahoo Finance (v8 chart 免驗證接口) 抓取真實台股報價、20 日布林通道與 K 線型態
+    // 連線證交所 MIS 與 Yahoo Finance 抓取真實台股報價、20 日布林通道與 K 線型態
     async function fetchTwseLivePrices(tickers) {
       if (!Array.isArray(tickers) || tickers.length === 0) return null;
       const priceMap = {};
@@ -410,7 +410,6 @@
           });
         }
 
-        // 分批抓取 Yahoo 財經行情與日線（每批 2 檔，避免免費代理因瞬間併發過高而 429 限流）
         for (let i = 0; i < tickers.length; i += 2) {
           const batch = tickers.slice(i, i + 2);
           await Promise.all(
@@ -485,6 +484,48 @@
       return Object.keys(priceMap).length > 0 ? priceMap : null;
     }
 
+    // 讀取 GitHub 倉庫中的 CSV 或 Google 試算表發布 CSV（支援代號、名稱、現價、昨收、股數、目標比例）
+    async function fetchCsvSheetData(csvUrl) {
+      if (!csvUrl || !csvUrl.trim()) return null;
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 8000);
+      try {
+        const sep = csvUrl.includes('?') ? '&' : '?';
+        const res = await fetch(`${csvUrl.trim()}${sep}_=${Date.now()}`, {
+          cache: 'no-store',
+          signal: controller.signal
+        });
+        clearTimeout(timer);
+        if (!res.ok) return null;
+        const text = await res.text();
+        const lines = text.split(/\r?\n/).filter((l) => l.trim());
+        const rows = [];
+        for (let i = 0; i < lines.length; i++) {
+          const cols = lines[i].split(',').map((c) => c.replace(/^"|"$/g, '').trim());
+          if (cols.length < 1) continue;
+          const code = cols[0].toUpperCase();
+          if (!code || code === '代號' || code === 'TICKER') continue;
+          const name = cols[1] || '';
+          const price = cols[2] ? parseFloat(cols[2]) : NaN;
+          const prevClose = cols[3] ? parseFloat(cols[3]) : NaN;
+          const shares = cols[4] ? parseInt(cols[4], 10) : NaN;
+          const targetPct = cols[5] ? parseFloat(cols[5]) : NaN;
+          rows.push({
+            ticker: code,
+            name: name && !name.startsWith('#') && !name.startsWith('=') ? name : undefined,
+            price: !Number.isNaN(price) && price > 0 ? price : undefined,
+            prevClose: !Number.isNaN(prevClose) && prevClose > 0 ? prevClose : undefined,
+            shares: !Number.isNaN(shares) && shares >= 0 ? shares : undefined,
+            targetPct: !Number.isNaN(targetPct) && targetPct >= 0 ? targetPct : undefined
+          });
+        }
+        return rows.length > 0 ? rows : null;
+      } catch {
+        clearTimeout(timer);
+        return null;
+      }
+    }
+
     const IconWallet = () => (
       <svg className="w-5 h-5" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24">
         <path strokeLinecap="round" strokeLinejoin="round" d="M19 7V4a1 1 0 00-1-1H5a2 2 0 000 4h15a1 1 0 011 1v4h-3a2 2 0 000 4h3a1 1 0 001-1v-2a1 1 0 00-1-1" />
@@ -536,6 +577,12 @@
       );
       const [theme, setTheme] = useState(() =>
         saved?.theme === 'light' ? 'light' : 'dark'
+      );
+      // 預設支援同 GitHub 倉庫的 holdings.csv，也可填寫自訂 CSV 網址
+      const [sheetSourceUrl, setSheetSourceUrl] = useState(() =>
+        typeof saved?.sheetSourceUrl === 'string'
+          ? saved.sheetSourceUrl
+          : './holdings.csv'
       );
       const [countdown, setCountdown] = useState(15);
       const [isRefreshing, setIsRefreshing] = useState(false);
@@ -597,21 +644,20 @@
               minScore,
               trackInterval,
               theme,
+              sheetSourceUrl,
               dismissedInstallTip: !showInstallTip
             })
           );
         } catch {
           // 忽略儲存限制錯誤
         }
-      }, [idleCash, includeTrimProceeds, holdings, weights, minScore, trackInterval, theme, showInstallTip]);
+      }, [idleCash, includeTrimProceeds, holdings, weights, minScore, trackInterval, theme, sheetSourceUrl, showInstallTip]);
 
-      // 連線抓取真實報價、布林通道與 K 線數據
+      // 自動同步 GitHub / CSV 清單並抓取最新報價、布林通道與 K 線數據
       const triggerPriceTick = useCallback(
         async (manual = false) => {
-          const list = holdingsRef.current;
-          if (!list.length) return;
           if (refreshLockRef.current) {
-            if (manual) showToast('正在連線更新報價中，請稍候...');
+            if (manual) showToast('正在自動同步報價中，請稍候...');
             return;
           }
           refreshLockRef.current = true;
@@ -620,69 +666,113 @@
           setMarketOpen(isOpen);
 
           try {
-            const tickers = list.map((h) => h.ticker);
-            const liveMap = await fetchTwseLivePrices(tickers);
-            if (liveMap) {
-              const nextFlash = {};
-              const nextHoldings = list.map((item) => {
-                const live = liveMap[item.ticker];
-                if (!live) return item;
-                if (live.price > item.price) nextFlash[item.id] = 'up';
-                else if (live.price < item.price) nextFlash[item.id] = 'down';
+            let baseList = [...holdingsRef.current];
+            const csvRows = await fetchCsvSheetData(sheetSourceUrl);
+            const csvByCode = {};
 
-                const pctBDelta = ((live.price - item.price) / Math.max(1, item.price)) * 6;
-                const nextPctB = Math.max(0.02, Math.min(0.99, Number((item.bollingerPctB + pctBDelta).toFixed(2))));
-
-                const hasChinese = (str) => /[\u4e00-\u9fa5]/.test(str || '');
-                const nextName =
-                  live.name && (hasChinese(live.name) || item.name.startsWith('台股 ') || !item.name)
-                    ? live.name
-                    : item.name;
-
-                return {
-                  ...item,
-                  name: nextName,
-                  price: live.price,
-                  prevClose: live.prevClose ?? item.prevClose,
-                  bollingerPctB: live.tech ? live.tech.pctB : nextPctB,
-                  bbUpper: live.tech ? live.tech.upper : item.bbUpper ?? null,
-                  bbMiddle: live.tech ? live.tech.middle : item.bbMiddle ?? null,
-                  bbLower: live.tech ? live.tech.lower : item.bbLower ?? null,
-                  klineScore: live.tech ? live.tech.klineScore : (item.klineScore ?? 60),
-                  klineSignal: live.tech ? live.tech.klineSignal : (item.klineSignal ?? '中性震盪K線')
-                };
+            if (Array.isArray(csvRows) && csvRows.length > 0) {
+              csvRows.forEach((row) => {
+                csvByCode[row.ticker] = row;
+                const exists = baseList.some((h) => h.ticker === row.ticker);
+                if (!exists) {
+                  const preset = PRESET_DB[row.ticker];
+                  baseList.push({
+                    id: `h-${row.ticker}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+                    ticker: row.ticker,
+                    name: row.name || preset?.name || `台股 ${row.ticker}`,
+                    type: row.ticker.startsWith('00') ? 'etf' : 'stock',
+                    price: row.price ?? preset?.price ?? 100,
+                    prevClose: row.prevClose ?? preset?.prevClose ?? 100,
+                    estEpsOrDiv: preset?.estEpsOrDiv ?? (row.ticker.startsWith('00') ? 5 : 6),
+                    fairPeOrYield: preset?.fairPeOrYield ?? (row.ticker.startsWith('00') ? 5 : 16),
+                    fcfScore: preset?.fcfScore ?? 4,
+                    yoyGrowth: preset?.yoyGrowth ?? 15,
+                    klineScore: preset?.klineScore ?? 60,
+                    klineSignal: preset?.klineSignal ?? '中性震盪K線',
+                    bollingerPctB: preset?.bollingerPctB ?? 0.4,
+                    sector: preset?.sector ?? '表格同步標的',
+                    shares: row.shares ?? 0,
+                    targetPct: row.targetPct ?? 10
+                  });
+                }
               });
-              setHoldings(nextHoldings);
-              setFlashMap(nextFlash);
-              const firstSrc = Object.values(liveMap)[0]?.source;
-              setLastUpdatedTime(new Date().toLocaleTimeString('zh-TW', { hour12: false }));
-              if (manual) showToast(firstSrc === 'yahoo' ? '已更新真實報價、K線與布林通道' : '已連線證交所更新真實報價');
-              setTimeout(() => setFlashMap({}), 900);
+            }
+
+            if (!baseList.length) {
+              setHoldings([]);
               return;
             }
+
+            const tickers = baseList.map((h) => h.ticker);
+            const liveMap = await fetchTwseLivePrices(tickers);
+            const nextFlash = {};
+
+            const nextHoldings = baseList.map((item) => {
+              const csvRow = csvByCode[item.ticker];
+              const live = liveMap ? liveMap[item.ticker] : null;
+              const nextPrice = live?.price ?? csvRow?.price ?? item.price;
+              const nextPrevClose = live?.prevClose ?? csvRow?.prevClose ?? item.prevClose;
+
+              if (nextPrice > item.price) nextFlash[item.id] = 'up';
+              else if (nextPrice < item.price) nextFlash[item.id] = 'down';
+
+              const pctBDelta = ((nextPrice - item.price) / Math.max(1, item.price)) * 6;
+              const nextPctB = Math.max(0.02, Math.min(0.99, Number((item.bollingerPctB + pctBDelta).toFixed(2))));
+
+              const hasChinese = (str) => /[\u4e00-\u9fa5]/.test(str || '');
+              const candidateName = live?.name || csvRow?.name;
+              const nextName =
+                candidateName && (hasChinese(candidateName) || item.name.startsWith('台股 ') || !item.name)
+                  ? candidateName
+                  : item.name;
+
+              return {
+                ...item,
+                name: nextName,
+                price: nextPrice,
+                prevClose: nextPrevClose,
+                shares: typeof csvRow?.shares === 'number' && !item._userEditedShares ? csvRow.shares : item.shares,
+                targetPct: typeof csvRow?.targetPct === 'number' && !item._userEditedTarget ? csvRow.targetPct : item.targetPct,
+                bollingerPctB: live?.tech ? live.tech.pctB : nextPctB,
+                bbUpper: live?.tech ? live.tech.upper : item.bbUpper ?? null,
+                bbMiddle: live?.tech ? live.tech.middle : item.bbMiddle ?? null,
+                bbLower: live?.tech ? live.tech.lower : item.bbLower ?? null,
+                klineScore: live?.tech ? live.tech.klineScore : (item.klineScore ?? 60),
+                klineSignal: live?.tech ? live.tech.klineSignal : (item.klineSignal ?? '中性震盪K線')
+              };
+            });
+
+            setHoldings(nextHoldings);
+            setFlashMap(nextFlash);
+            setLastUpdatedTime(new Date().toLocaleTimeString('zh-TW', { hour12: false }));
+
+            if (manual) {
+              if (liveMap || csvRows) {
+                showToast('已自動同步表格與最新真實報價');
+              } else {
+                showToast('目前網路連線較慢，已保留既有資料');
+              }
+            }
+            setTimeout(() => setFlashMap({}), 900);
           } catch {
-            // 連線失敗
+            if (manual) showToast('同步時發生網路逾時，請稍後再試');
           } finally {
             refreshLockRef.current = false;
             setIsRefreshing(false);
           }
-
-          if (manual) showToast('目前網路或代理連線逾時，請稍後再按一次');
         },
-        [showToast]
+        [showToast, sheetSourceUrl]
       );
 
-      // 開啟 App 時自動抓取一次最新真實數據
+      // 開啟 App 時自動同步一次
       useEffect(() => {
         triggerPriceTick(false);
       }, [triggerPriceTick]);
 
-      // 切換自動追蹤頻率時立即重設倒數秒數
       useEffect(() => {
         setCountdown(trackInterval > 0 ? trackInterval : 0);
       }, [trackInterval]);
 
-      // 自動追蹤計時器
       useEffect(() => {
         if (trackInterval <= 0) return;
         const id = setInterval(() => {
@@ -698,7 +788,6 @@
         return () => clearInterval(id);
       }, [trackInterval, triggerPriceTick]);
 
-      // 量化計算：結合估值安全邊際、自由現金流、財報成長率、K線型態分數與布林通道 %B
       const analyzed = useMemo(() => {
         const totalMarketVal = holdings.reduce((sum, h) => sum + h.price * h.shares, 0);
         const totalAssets = totalMarketVal + idleCash;
@@ -868,7 +957,16 @@
 
       const updateHoldingField = (id, field, value) => {
         setHoldings((prev) =>
-          prev.map((h) => (h.id === id ? { ...h, [field]: value } : h))
+          prev.map((h) => {
+            if (h.id !== id) return h;
+            const extra =
+              field === 'shares'
+                ? { _userEditedShares: true }
+                : field === 'targetPct'
+                ? { _userEditedTarget: true }
+                : {};
+            return { ...h, [field]: value, ...extra };
+          })
         );
       };
 
@@ -876,7 +974,9 @@
         if (item.actionType === 'buy' && item.buyShares > 0) {
           const cost = item.buyShares * item.price;
           setHoldings((prev) =>
-            prev.map((h) => (h.id === item.id ? { ...h, shares: h.shares + item.buyShares } : h))
+            prev.map((h) =>
+              h.id === item.id ? { ...h, shares: h.shares + item.buyShares, _userEditedShares: true } : h
+            )
           );
           setIdleCash((c) => Math.max(0, c - cost));
           setEditingId(null);
@@ -885,7 +985,9 @@
           const proceeds = item.trimShares * item.price;
           setHoldings((prev) =>
             prev.map((h) =>
-              h.id === item.id ? { ...h, shares: Math.max(0, h.shares - item.trimShares) } : h
+              h.id === item.id
+                ? { ...h, shares: Math.max(0, h.shares - item.trimShares), _userEditedShares: true }
+                : h
             )
           );
           setIdleCash((c) => c + proceeds);
@@ -894,6 +996,7 @@
         }
       };
 
+      // 新增標的後自動觸發一次報價抓取
       const handleAddAsset = (codeOverride = null) => {
         const rawCode = (codeOverride ?? newCode).trim().toUpperCase();
         if (!rawCode) {
@@ -910,7 +1013,9 @@
               id: `h-${rawCode}-${Date.now()}`,
               ...preset,
               shares: Number(newShares) || 0,
-              targetPct: Number(newTargetPct) || 10
+              targetPct: Number(newTargetPct) || 10,
+              _userEditedShares: true,
+              _userEditedTarget: true
             }
           : {
               id: `h-${rawCode}-${Date.now()}`,
@@ -928,14 +1033,33 @@
               bollingerPctB: 0.4,
               sector: '自訂標的',
               shares: Number(newShares) || 0,
-              targetPct: Number(newTargetPct) || 10
+              targetPct: Number(newTargetPct) || 10,
+              _userEditedShares: true,
+              _userEditedTarget: true
             };
 
         setHoldings((prev) => [...prev, newEntry]);
         setNewCode('');
         setShowAddModal(false);
-        showToast(`已加入 ${newEntry.ticker} ${newEntry.name}`);
-        setTimeout(() => triggerPriceTick(false), 200);
+        showToast(`已加入 ${newEntry.ticker}，正在自動抓取報價...`);
+        setTimeout(() => triggerPriceTick(false), 150);
+      };
+
+      // 匯出包含最新代號、股數與目標比例的 CSV，方便直接上傳至 GitHub 倉庫
+      const handleDownloadGithubCsv = () => {
+        const header = '代號,名稱,現價,昨收,持有股數,目標配置%';
+        const rows = holdings.map(
+          (h) => `${h.ticker},"${h.name}",${h.price},${h.prevClose || h.price},${h.shares},${h.targetPct}`
+        );
+        const csvContent = [header, ...rows].join('\n');
+        const blob = new Blob(['\uFEFF' + csvContent], { type: 'text/csv;charset=utf-8;' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = 'holdings.csv';
+        a.click();
+        URL.revokeObjectURL(url);
+        showToast('已產生 holdings.csv，上傳至 GitHub 即可自動讀取');
       };
 
       const handleCopyOrderSummary = () => {
@@ -982,7 +1106,7 @@
         const blob = new Blob(
           [
             JSON.stringify(
-              { idleCash, includeTrimProceeds, holdings, weights, minScore, trackInterval, theme },
+              { idleCash, includeTrimProceeds, holdings, weights, minScore, trackInterval, theme, sheetSourceUrl },
               null,
               2
             )
@@ -1020,6 +1144,7 @@
             if (typeof data.minScore === 'number') setMinScore(data.minScore);
             if (typeof data.trackInterval === 'number') setTrackInterval(data.trackInterval);
             if (data.theme === 'light' || data.theme === 'dark') setTheme(data.theme);
+            if (typeof data.sheetSourceUrl === 'string') setSheetSourceUrl(data.sheetSourceUrl);
             showToast('已還原 JSON 設定');
           } catch {
             showToast('JSON 格式錯誤');
@@ -1075,7 +1200,7 @@
                 onClick={() => triggerPriceTick(true)}
                 className="min-h-[44px] px-3.5 rounded-xl bg-slate-200/80 dark:bg-iosElevated active:scale-95 disabled:opacity-60 text-xs font-semibold text-sky-600 dark:text-sky-300 border border-slate-300 dark:border-iosLine transition"
               >
-                {isRefreshing ? '更新中...' : '刷新報價'}
+                {isRefreshing ? '同步中...' : '刷新報價'}
               </button>
             </div>
           </header>
@@ -1109,7 +1234,7 @@
           <main className="px-4 pt-3 safe-bottom-content space-y-4">
             {activeTab === 'portfolio' && (
               <>
-                {/* 可投入閒置現金高亮卡 (可收合/展開，唯一手動現金輸入) */}
+                {/* 可投入閒置現金高亮卡 */}
                 <section className="rounded-2xl bg-gradient-to-br from-slate-900 via-blue-950/70 to-emerald-950/60 border border-amber-400/50 p-3.5 shadow-lg">
                   <div
                     onClick={() => setCashExpanded((v) => !v)}
@@ -1236,7 +1361,7 @@
                   </button>
                 </div>
 
-                {/* 直向標的卡片列表（不含加碼/減碼建議 Pill，詳見第二頁下單清單） */}
+                {/* 直向標的卡片列表 */}
                 <section className="space-y-3">
                   {filteredItems.map((item) => {
                     const flashCls =
@@ -1645,6 +1770,37 @@
                   </ul>
                 </section>
 
+                {/* GitHub 倉庫表格 / CSV 自動同步設定 */}
+                <section className="rounded-2xl bg-white dark:bg-iosCard border border-slate-200 dark:border-iosLine p-4 space-y-2.5 text-xs">
+                  <h2 className="text-sm font-bold text-slate-900 dark:text-white">GitHub 表格 / CSV 自動同步</h2>
+                  <p className="text-slate-600 dark:text-slate-300 leading-relaxed">
+                    瀏覽器無法直接改寫您 GitHub 裡的檔案，但可由下方自動讀取同倉庫的 <span className="font-mono font-bold">./holdings.csv</span> 或您指定的 CSV 連結。每次按「+ 新增」或「刷新報價」皆會自動同步。
+                  </p>
+                  <input
+                    type="text"
+                    placeholder="./holdings.csv 或 https://.../pub?output=csv"
+                    value={sheetSourceUrl}
+                    onChange={(e) => setSheetSourceUrl(e.target.value)}
+                    className="w-full min-h-[44px] px-3 rounded-xl bg-slate-100 dark:bg-slate-900 border border-slate-300 dark:border-iosLine font-mono text-xs text-slate-900 dark:text-white"
+                  />
+                  <div className="grid grid-cols-2 gap-2">
+                    <button
+                      type="button"
+                      onClick={() => triggerPriceTick(true)}
+                      className="min-h-[40px] rounded-xl bg-blue-600 active:bg-blue-500 text-xs font-bold text-white"
+                    >
+                      立即自動同步
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleDownloadGithubCsv}
+                      className="min-h-[40px] rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-300 dark:border-iosLine text-xs font-bold text-slate-800 dark:text-slate-100"
+                    >
+                      匯出 holdings.csv
+                    </button>
+                  </div>
+                </section>
+
                 {/* 真實數據抓取對象與來源說明 */}
                 <section className="rounded-2xl bg-white dark:bg-iosCard border border-slate-200 dark:border-iosLine p-4 space-y-2.5 text-xs">
                   <h2 className="text-sm font-bold text-slate-900 dark:text-white">真實數據抓取對象與來源</h2>
@@ -1725,7 +1881,7 @@
             })}
           </nav>
 
-          {/* 標的詳情與庫存調整 Bottom Sheet Modal（市場/基本面數據鎖定唯讀） */}
+          {/* 標的詳情與庫存調整 Bottom Sheet Modal */}
           {editingItem && (
             <div
               className="fixed inset-0 z-40 bg-black/70 backdrop-blur-xs flex items-end justify-center"
@@ -1741,7 +1897,7 @@
                       {editingItem.ticker} {editingItem.name}
                     </h3>
                     <p className="text-xs text-slate-500 dark:text-slate-400">
-                      市場與財報數據由系統自動抓取（唯讀），僅可調整個人持股
+                      市場與財報數據由系統自動抓取，僅可調整個人持股
                     </p>
                   </div>
                   <button
