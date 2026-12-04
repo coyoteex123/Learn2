@@ -348,26 +348,35 @@
         (u) => `https://api.codetabs.com/v1/proxy?quest=${encodeURIComponent(u)}`
       ];
 
-      async function fetchWithProxies(targetUrl, timeoutMs = 3000) {
-        for (const makeProxy of proxyGenerators) {
+      // 改用多代理併發競速 (Promise.any)，誰先回傳有效 JSON 就採用誰，避免單一代理卡死
+      async function fetchWithProxies(targetUrl, timeoutMs = 4500) {
+        const requests = proxyGenerators.map(async (makeProxy) => {
+          const controller = new AbortController();
+          const timer = setTimeout(() => controller.abort(), timeoutMs);
           try {
-            const controller = new AbortController();
-            const timer = setTimeout(() => controller.abort(), timeoutMs);
             const res = await fetch(makeProxy(targetUrl), { cache: 'no-store', signal: controller.signal });
             clearTimeout(timer);
-            if (!res || !res.ok) continue;
-            return await res.json();
-          } catch {
-            // 嘗試下一組代理
+            if (!res || !res.ok) throw new Error('HTTP ' + (res ? res.status : 'err'));
+            const text = await res.text();
+            const json = JSON.parse(text);
+            if (!json || typeof json !== 'object') throw new Error('Invalid JSON');
+            return json;
+          } catch (err) {
+            clearTimeout(timer);
+            throw err;
           }
+        });
+        try {
+          return await Promise.any(requests);
+        } catch {
+          return null;
         }
-        return null;
       }
 
       try {
         const channels = tickers.flatMap((t) => [`tse_${t}.tw`, `otc_${t}.tw`]).join('|');
         const twseUrl = `https://mis.twse.com.tw/stock/api/getStockInfo.jsp?ex_ch=${encodeURIComponent(channels)}&json=1&delay=0&_=${Date.now()}`;
-        const twseData = await fetchWithProxies(twseUrl, 3000);
+        const twseData = await fetchWithProxies(twseUrl, 4500);
         if (twseData && Array.isArray(twseData.msgArray)) {
           twseData.msgArray.forEach((row) => {
             if (!row) return;
@@ -379,7 +388,15 @@
             const z = parseFloat(row.z);
             const y = parseFloat(row.y);
             const b = row.b ? parseFloat(String(row.b).split('_')[0]) : NaN;
-            const livePrice = !Number.isNaN(z) && z > 0 ? z : !Number.isNaN(b) && b > 0 ? b : NaN;
+            const a = row.a ? parseFloat(String(row.a).split('_')[0]) : NaN;
+            const livePrice =
+              !Number.isNaN(z) && z > 0
+                ? z
+                : !Number.isNaN(b) && b > 0
+                ? b
+                : !Number.isNaN(a) && a > 0
+                ? a
+                : NaN;
             if (code && !Number.isNaN(livePrice) && livePrice > 0) {
               priceMap[code] = {
                 price: livePrice,
@@ -391,23 +408,35 @@
           });
         }
 
-        // 併發抓取所有標的的 Yahoo 財經行情與日線，大幅縮短等待時間
+        // 併發抓取所有標的的 Yahoo 財經行情與日線（支援 query1 / query2 雙節點備援）
         await Promise.all(
           tickers.map(async (code) => {
             for (const suffix of ['.TW', '.TWO']) {
-              const yfUrl = `https://query1.finance.yahoo.com/v8/finance/chart/${code}${suffix}?interval=1d&range=1mo`;
-              const data = await fetchWithProxies(yfUrl, 3000);
+              let data = null;
+              for (const host of ['query1.finance.yahoo.com', 'query2.finance.yahoo.com']) {
+                const yfUrl = `https://${host}/v8/finance/chart/${code}${suffix}?interval=1d&range=1mo&_=${Date.now()}`;
+                data = await fetchWithProxies(yfUrl, 4500);
+                if (data && data.chart && Array.isArray(data.chart.result) && data.chart.result[0]) {
+                  break;
+                }
+              }
               const result = data && data.chart && Array.isArray(data.chart.result) ? data.chart.result[0] : null;
-              const meta = result ? result.meta : null;
+              if (!result) continue;
+
+              const meta = result.meta || null;
               const quoteObj =
-                result && result.indicators && Array.isArray(result.indicators.quote) && result.indicators.quote[0]
+                result.indicators && Array.isArray(result.indicators.quote) && result.indicators.quote[0]
                   ? result.indicators.quote[0]
                   : null;
+              const validCloses = Array.isArray(quoteObj?.close)
+                ? quoteObj.close.filter((v) => typeof v === 'number' && v > 0)
+                : [];
+              const lastClose = validCloses.length > 0 ? validCloses[validCloses.length - 1] : null;
 
               const yfPrice =
                 meta && typeof meta.regularMarketPrice === 'number' && meta.regularMarketPrice > 0
                   ? meta.regularMarketPrice
-                  : null;
+                  : lastClose;
               const yfPrevClose =
                 meta && typeof meta.chartPreviousClose === 'number' && meta.chartPreviousClose > 0
                   ? meta.chartPreviousClose
