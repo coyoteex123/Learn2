@@ -342,23 +342,25 @@
       const priceMap = {};
       const twseNames = {};
 
-      const proxyGenerators = [
-        (u) => `https://corsproxy.io/?${encodeURIComponent(u)}`,
-        (u) => `https://api.allorigins.win/raw?url=${encodeURIComponent(u)}`,
-        (u) => `https://api.codetabs.com/v1/proxy?quest=${encodeURIComponent(u)}`
+      const proxyConfigs = [
+        { make: (u) => `https://corsproxy.io/?${encodeURIComponent(u)}`, wrapped: false },
+        { make: (u) => `https://api.allorigins.win/get?url=${encodeURIComponent(u)}`, wrapped: true },
+        { make: (u) => `https://api.codetabs.com/v1/proxy?quest=${encodeURIComponent(u)}`, wrapped: false }
       ];
 
-      // 改用多代理併發競速 (Promise.any)，誰先回傳有效 JSON 就採用誰，避免單一代理卡死
-      async function fetchWithProxies(targetUrl, timeoutMs = 4500) {
-        const requests = proxyGenerators.map(async (makeProxy) => {
+      async function fetchWithProxies(targetUrl, timeoutMs = 8000) {
+        const requests = proxyConfigs.map(async (cfg) => {
           const controller = new AbortController();
           const timer = setTimeout(() => controller.abort(), timeoutMs);
           try {
-            const res = await fetch(makeProxy(targetUrl), { cache: 'no-store', signal: controller.signal });
+            const res = await fetch(cfg.make(targetUrl), { cache: 'no-store', signal: controller.signal });
             clearTimeout(timer);
             if (!res || !res.ok) throw new Error('HTTP ' + (res ? res.status : 'err'));
             const text = await res.text();
-            const json = JSON.parse(text);
+            let json = JSON.parse(text);
+            if (cfg.wrapped && json && typeof json.contents === 'string') {
+              json = JSON.parse(json.contents);
+            }
             if (!json || typeof json !== 'object') throw new Error('Invalid JSON');
             return json;
           } catch (err) {
@@ -376,7 +378,7 @@
       try {
         const channels = tickers.flatMap((t) => [`tse_${t}.tw`, `otc_${t}.tw`]).join('|');
         const twseUrl = `https://mis.twse.com.tw/stock/api/getStockInfo.jsp?ex_ch=${encodeURIComponent(channels)}&json=1&delay=0&_=${Date.now()}`;
-        const twseData = await fetchWithProxies(twseUrl, 4500);
+        const twseData = await fetchWithProxies(twseUrl, 8000);
         if (twseData && Array.isArray(twseData.msgArray)) {
           twseData.msgArray.forEach((row) => {
             if (!row) return;
@@ -408,70 +410,74 @@
           });
         }
 
-        // 併發抓取所有標的的 Yahoo 財經行情與日線（支援 query1 / query2 雙節點備援）
-        await Promise.all(
-          tickers.map(async (code) => {
-            for (const suffix of ['.TW', '.TWO']) {
-              let data = null;
-              for (const host of ['query1.finance.yahoo.com', 'query2.finance.yahoo.com']) {
-                const yfUrl = `https://${host}/v8/finance/chart/${code}${suffix}?interval=1d&range=1mo&_=${Date.now()}`;
-                data = await fetchWithProxies(yfUrl, 4500);
-                if (data && data.chart && Array.isArray(data.chart.result) && data.chart.result[0]) {
+        // 分批抓取 Yahoo 財經行情與日線（每批 2 檔，避免免費代理因瞬間併發過高而 429 限流）
+        for (let i = 0; i < tickers.length; i += 2) {
+          const batch = tickers.slice(i, i + 2);
+          await Promise.all(
+            batch.map(async (code) => {
+              for (const suffix of ['.TW', '.TWO']) {
+                const yfUrl = `https://query1.finance.yahoo.com/v8/finance/chart/${code}${suffix}?interval=1d&range=1mo&_=${Date.now()}`;
+                let data = await fetchWithProxies(yfUrl, 8000);
+                if (!data || !data.chart || !Array.isArray(data.chart.result) || !data.chart.result[0]) {
+                  const yfUrl2 = `https://query2.finance.yahoo.com/v8/finance/chart/${code}${suffix}?interval=1d&range=1mo&_=${Date.now()}`;
+                  data = await fetchWithProxies(yfUrl2, 8000);
+                }
+                const result = data && data.chart && Array.isArray(data.chart.result) ? data.chart.result[0] : null;
+                if (!result) continue;
+
+                const meta = result.meta || null;
+                const quoteObj =
+                  result.indicators && Array.isArray(result.indicators.quote) && result.indicators.quote[0]
+                    ? result.indicators.quote[0]
+                    : null;
+                const validCloses = Array.isArray(quoteObj?.close)
+                  ? quoteObj.close.filter((v) => typeof v === 'number' && v > 0)
+                  : [];
+                const lastClose = validCloses.length > 0 ? validCloses[validCloses.length - 1] : null;
+
+                const yfPrice =
+                  meta && typeof meta.regularMarketPrice === 'number' && meta.regularMarketPrice > 0
+                    ? meta.regularMarketPrice
+                    : lastClose;
+                const yfPrevClose =
+                  meta && typeof meta.chartPreviousClose === 'number' && meta.chartPreviousClose > 0
+                    ? meta.chartPreviousClose
+                    : meta && typeof meta.previousClose === 'number' && meta.previousClose > 0
+                    ? meta.previousClose
+                    : undefined;
+                const yfName =
+                  meta && (meta.shortName || meta.longName)
+                    ? String(meta.shortName || meta.longName).trim()
+                    : undefined;
+                const resolvedName = twseNames[code] || yfName;
+                const tech = calcBollingerAndKline(quoteObj, yfPrice || (priceMap[code] && priceMap[code].price));
+
+                if (!priceMap[code] && yfPrice) {
+                  priceMap[code] = {
+                    price: yfPrice,
+                    prevClose: yfPrevClose,
+                    name: resolvedName,
+                    source: 'yahoo',
+                    tech
+                  };
+                  break;
+                } else if (priceMap[code]) {
+                  if (tech) priceMap[code].tech = tech;
+                  if (twseNames[code]) priceMap[code].name = twseNames[code];
+                  else if (!priceMap[code].name && yfName) priceMap[code].name = yfName;
+                  if (yfPrevClose) {
+                    priceMap[code].prevClose = yfPrevClose;
+                    priceMap[code].source = 'yahoo';
+                  }
                   break;
                 }
               }
-              const result = data && data.chart && Array.isArray(data.chart.result) ? data.chart.result[0] : null;
-              if (!result) continue;
-
-              const meta = result.meta || null;
-              const quoteObj =
-                result.indicators && Array.isArray(result.indicators.quote) && result.indicators.quote[0]
-                  ? result.indicators.quote[0]
-                  : null;
-              const validCloses = Array.isArray(quoteObj?.close)
-                ? quoteObj.close.filter((v) => typeof v === 'number' && v > 0)
-                : [];
-              const lastClose = validCloses.length > 0 ? validCloses[validCloses.length - 1] : null;
-
-              const yfPrice =
-                meta && typeof meta.regularMarketPrice === 'number' && meta.regularMarketPrice > 0
-                  ? meta.regularMarketPrice
-                  : lastClose;
-              const yfPrevClose =
-                meta && typeof meta.chartPreviousClose === 'number' && meta.chartPreviousClose > 0
-                  ? meta.chartPreviousClose
-                  : meta && typeof meta.previousClose === 'number' && meta.previousClose > 0
-                  ? meta.previousClose
-                  : undefined;
-              const yfName =
-                meta && (meta.shortName || meta.longName)
-                  ? String(meta.shortName || meta.longName).trim()
-                  : undefined;
-              const resolvedName = twseNames[code] || yfName;
-              const tech = calcBollingerAndKline(quoteObj, yfPrice || (priceMap[code] && priceMap[code].price));
-
-              if (!priceMap[code] && yfPrice) {
-                priceMap[code] = {
-                  price: yfPrice,
-                  prevClose: yfPrevClose,
-                  name: resolvedName,
-                  source: 'yahoo',
-                  tech
-                };
-                break;
-              } else if (priceMap[code]) {
-                if (tech) priceMap[code].tech = tech;
-                if (twseNames[code]) priceMap[code].name = twseNames[code];
-                else if (!priceMap[code].name && yfName) priceMap[code].name = yfName;
-                if (yfPrevClose) {
-                  priceMap[code].prevClose = yfPrevClose;
-                  priceMap[code].source = 'yahoo';
-                }
-                break;
-              }
-            }
-          })
-        );
+            })
+          );
+          if (i + 2 < tickers.length) {
+            await new Promise((r) => setTimeout(r, 150));
+          }
+        }
       } catch {
         return Object.keys(priceMap).length > 0 ? priceMap : null;
       }
