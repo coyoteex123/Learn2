@@ -88,7 +88,7 @@
   <script type="text/babel">
     const { useState, useEffect, useMemo, useRef, useCallback } = React;
 
-    const STORAGE_KEY = 'tw_quant_iphone_pwa_v1';
+    const STORAGE_KEY = 'tw_quant_iphone_pwa_v2';
     const DEFAULT_GAS_URL = 'https://script.google.com/macros/s/AKfycbyX61H_eb-_R3HIbTNktHpTNm9-uN4_K3IsQhty3XfDXXkKiHhBYObkx2ztTKkVwuiwgA/exec';
 
     function normalizeTicker(raw) {
@@ -130,14 +130,14 @@
     }
 
     const PRESET_DB = {
-      '2330': { ticker: '2330', name: '台積電', type: 'stock', price: 1065, prevClose: 1054, estEpsOrDiv: 78.75, fairPeOrYield: 22.0, fcfScore: 5, yoyGrowth: 32.5, bollingerPctB: 0.42 },
-      '00981A': { ticker: '00981A', name: '主動統一台股增長', type: 'etf', price: 21.24, prevClose: 21.3, estEpsOrDiv: 0.62, fairPeOrYield: 5.0, fcfScore: 4, yoyGrowth: 24.0, bollingerPctB: 0.22 },
-      '0050': { ticker: '0050', name: '元大台灣50', type: 'etf', price: 196.5, prevClose: 195.6, estEpsOrDiv: 6.8, fairPeOrYield: 3.5, fcfScore: 5, yoyGrowth: 18.5, bollingerPctB: 0.36 },
-      '2317': { ticker: '2317', name: '鴻海', type: 'stock', price: 214.0, prevClose: 211.5, estEpsOrDiv: 14.8, fairPeOrYield: 16.0, fcfScore: 4, yoyGrowth: 21.0, bollingerPctB: 0.28 },
-      '2454': { ticker: '2454', name: '聯發科', type: 'stock', price: 1320, prevClose: 1305, estEpsOrDiv: 68.0, fairPeOrYield: 20.5, fcfScore: 5, yoyGrowth: 26.4, bollingerPctB: 0.48 },
-      '00878': { ticker: '00878', name: '國泰永續高股息', type: 'etf', price: 22.85, prevClose: 22.75, estEpsOrDiv: 1.85, fairPeOrYield: 7.5, fcfScore: 4, yoyGrowth: 11.2, bollingerPctB: 0.31 },
-      '0056': { ticker: '0056', name: '元大高股息', type: 'etf', price: 37.9, prevClose: 37.75, estEpsOrDiv: 3.1, fairPeOrYield: 7.5, fcfScore: 4, yoyGrowth: 12.8, bollingerPctB: 0.24 },
-      '00919': { ticker: '00919', name: '群益台灣精選高息', type: 'etf', price: 23.65, prevClose: 23.5, estEpsOrDiv: 2.15, fairPeOrYield: 8.0, fcfScore: 4, yoyGrowth: 14.5, bollingerPctB: 0.29 }
+      '2330': { ticker: '2330', name: '台積電', type: 'stock', price: 1065, prevClose: 1054, currentEps: 45.2, estEpsOrDiv: 58.0, fairPeOrYield: 22.0, fcfScore: 5, yoyGrowth: 32.5, bollingerPctB: 0.42 },
+      '00981A': { ticker: '00981A', name: '主動統一台股增長', type: 'etf', price: 21.24, prevClose: 21.3, currentEps: 0.62, estEpsOrDiv: 0.62, fairPeOrYield: 5.0, fcfScore: 4, yoyGrowth: 24.0, bollingerPctB: 0.22 },
+      '0050': { ticker: '0050', name: '元大台灣50', type: 'etf', price: 196.5, prevClose: 195.6, currentEps: 6.8, estEpsOrDiv: 6.8, fairPeOrYield: 3.5, fcfScore: 5, yoyGrowth: 18.5, bollingerPctB: 0.36 },
+      '2317': { ticker: '2317', name: '鴻海', type: 'stock', price: 214.0, prevClose: 211.5, currentEps: 11.5, estEpsOrDiv: 14.8, fairPeOrYield: 16.0, fcfScore: 4, yoyGrowth: 21.0, bollingerPctB: 0.28 },
+      '2454': { ticker: '2454', name: '聯發科', type: 'stock', price: 1320, prevClose: 1305, currentEps: 62.0, estEpsOrDiv: 68.0, fairPeOrYield: 20.5, fcfScore: 5, yoyGrowth: 26.4, bollingerPctB: 0.48 },
+      '00878': { ticker: '00878', name: '國泰永續高股息', type: 'etf', price: 22.85, prevClose: 22.75, currentEps: 1.85, estEpsOrDiv: 1.85, fairPeOrYield: 7.5, fcfScore: 4, yoyGrowth: 11.2, bollingerPctB: 0.31 },
+      '0056': { ticker: '0056', name: '元大高股息', type: 'etf', price: 37.9, prevClose: 37.75, currentEps: 3.1, estEpsOrDiv: 3.1, fairPeOrYield: 7.5, fcfScore: 4, yoyGrowth: 12.8, bollingerPctB: 0.24 },
+      '00919': { ticker: '00919', name: '群益台灣精選高息', type: 'etf', price: 23.65, prevClose: 23.5, currentEps: 2.15, estEpsOrDiv: 2.15, fairPeOrYield: 8.0, fcfScore: 4, yoyGrowth: 14.5, bollingerPctB: 0.29 }
     };
 
     const INITIAL_HOLDINGS = [];
@@ -171,14 +171,15 @@
             peakPrice: Math.max(p, prevPeak),
             shares: Number(h.shares) >= 0 ? Number(h.shares) : 0,
             targetPct: Number(h.targetPct) >= 0 ? Number(h.targetPct) : 10,
+            currentEps: Number(h.currentEps) > 0 ? Number(h.currentEps) : (Number(h.estEpsOrDiv) > 0 ? Number(h.estEpsOrDiv) : 5),
             estEpsOrDiv: Number(h.estEpsOrDiv) > 0 ? Number(h.estEpsOrDiv) : 5,
             fairPeOrYield: Number(h.fairPeOrYield) > 0 ? Number(h.fairPeOrYield) : 15,
             fcfScore: Number(h.fcfScore) >= 1 ? Number(h.fcfScore) : 4,
             yoyGrowth: typeof h.yoyGrowth === 'number' && !Number.isNaN(h.yoyGrowth) ? h.yoyGrowth : 15,
             bollingerPctB: typeof h.bollingerPctB === 'number' && !Number.isNaN(h.bollingerPctB) ? h.bollingerPctB : 0.4,
             rsi14: typeof h.rsi14 === 'number' && !Number.isNaN(h.rsi14) ? h.rsi14 : 50,
-            volRatio: typeof h.volRatio === 'number' && !Number.isNaN(h.volRatio) ? h.volRatio : 1.0,
-            instNet: typeof h.instNet === 'number' && !Number.isNaN(h.instNet) ? h.instNet : 0,
+            klinePattern: String(h.klinePattern || '平盤整理'),
+            klineScore: typeof h.klineScore === 'number' && !Number.isNaN(h.klineScore) ? h.klineScore : 0,
             newsScore: typeof h.newsScore === 'number' && !Number.isNaN(h.newsScore) ? h.newsScore : 0,
             newsTitle: String(h.newsTitle || '')
           };
@@ -187,7 +188,7 @@
 
     function loadInitialState() {
       try {
-        const raw = localStorage.getItem(STORAGE_KEY);
+        const raw = localStorage.getItem(STORAGE_KEY) || localStorage.getItem('tw_quant_iphone_pwa_v1');
         if (!raw) return null;
         const parsed = JSON.parse(raw);
         if (parsed && Array.isArray(parsed.holdings)) {
@@ -290,7 +291,6 @@
       const [includeTrimProceeds, setIncludeTrimProceeds] = useState(() =>
         typeof saved?.includeTrimProceeds === 'boolean' ? saved.includeTrimProceeds : true
       );
-      // 資金風控防呆設定：單次最高動用現金上限(%) 與 戰略保留現金水位(% 閒置現金)
       const [maxDeployPct, setMaxDeployPct] = useState(() =>
         typeof saved?.maxDeployPct === 'number' ? saved.maxDeployPct : 40
       );
@@ -305,10 +305,9 @@
         saved?.marketInfo || { status: 'neutral', price: 0, ma60: 0 }
       );
       const [weights, setWeights] = useState(() => ({
-        fundamental: saved?.weights?.fundamental ?? 35,
-        chip: saved?.weights?.chip ?? 25,
-        tech: saved?.weights?.tech ?? 25,
-        news: saved?.weights?.news ?? 15
+        fundamental: saved?.weights?.fundamental ?? 45,
+        tech: saved?.weights?.tech ?? 35,
+        news: saved?.weights?.news ?? 20
       }));
       const [minScore, setMinScore] = useState(() =>
         typeof saved?.minScore === 'number' ? saved.minScore : 55
@@ -412,6 +411,8 @@
                   if (nextPrice > existing.price) nextFlash[existing.id] = 'up';
                   else if (nextPrice < existing.price) nextFlash[existing.id] = 'down';
                 }
+                const curEps = Number(row.currentEps) > 0 ? Number(row.currentEps) : (existing?.currentEps ?? preset?.currentEps ?? (code.startsWith('00') ? 5 : 6));
+                const estEps = Number(row.estEpsOrDiv) > 0 ? Number(row.estEpsOrDiv) : (existing?.estEpsOrDiv ?? preset?.estEpsOrDiv ?? curEps);
                 return {
                   id: existing?.id || `h-${code}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
                   ticker: code,
@@ -420,14 +421,15 @@
                   price: nextPrice,
                   prevClose: nextPrev,
                   peakPrice: nextPeak,
-                  estEpsOrDiv: existing?.estEpsOrDiv ?? preset?.estEpsOrDiv ?? (code.startsWith('00') ? 5 : 6),
+                  currentEps: curEps,
+                  estEpsOrDiv: estEps,
                   fairPeOrYield: existing?.fairPeOrYield ?? preset?.fairPeOrYield ?? (code.startsWith('00') ? 5 : 16),
                   fcfScore: existing?.fcfScore ?? preset?.fcfScore ?? 4,
                   yoyGrowth: existing?.yoyGrowth ?? preset?.yoyGrowth ?? 15,
                   bollingerPctB: typeof row.bollingerPctB === 'number' ? row.bollingerPctB : (existing?.bollingerPctB ?? 0.4),
                   rsi14: typeof row.rsi14 === 'number' ? row.rsi14 : (existing?.rsi14 ?? 50),
-                  volRatio: typeof row.volRatio === 'number' ? row.volRatio : (existing?.volRatio ?? 1.0),
-                  instNet: typeof row.instNet === 'number' ? row.instNet : (existing?.instNet ?? 0),
+                  klinePattern: row.klinePattern || existing?.klinePattern || '平盤整理',
+                  klineScore: typeof row.klineScore === 'number' ? row.klineScore : (existing?.klineScore ?? 0),
                   newsScore: typeof row.newsScore === 'number' ? row.newsScore : (existing?.newsScore ?? 0),
                   newsTitle: row.newsTitle || existing?.newsTitle || '',
                   shares: typeof row.shares === 'number' ? row.shares : (existing?.shares ?? 0),
@@ -437,7 +439,7 @@
               setHoldings(nextHoldings);
               setFlashMap(nextFlash);
               setLastUpdatedTime(new Date().toLocaleTimeString('zh-TW', { hour12: false }));
-              if (manual) showToast('已同步報價、法人籌碼、RSI 與新聞情緒');
+              if (manual) showToast('已同步報價、EPS共識、K線/布林/RSI 與新聞情緒');
               setTimeout(() => setFlashMap({}), 900);
             } else if (manual) {
               showToast('雲端同步逾時，已保留既有資料');
@@ -478,11 +480,10 @@
       const analyzed = useMemo(() => {
         const totalMarketVal = holdings.reduce((sum, h) => sum + (h.price || 0) * (h.shares || 0), 0);
         const totalAssets = totalMarketVal + idleCash;
-        const wFund = weights.fundamental ?? 35;
-        const wChip = weights.chip ?? 25;
-        const wTech = weights.tech ?? 25;
-        const wNews = weights.news ?? 15;
-        const wSum = wFund + wChip + wTech + wNews || 100;
+        const wFund = weights.fundamental ?? 45;
+        const wTech = weights.tech ?? 35;
+        const wNews = weights.news ?? 20;
+        const wSum = wFund + wTech + wNews || 100;
         const isBearMarket = marketInfo?.status === 'bear';
 
         const firstPass = holdings.map((h) => {
@@ -490,8 +491,8 @@
           const safeShares = Number(h.shares) >= 0 ? Number(h.shares) : 0;
           const safePctB = typeof h.bollingerPctB === 'number' ? h.bollingerPctB : 0.4;
           const rsi14 = typeof h.rsi14 === 'number' ? h.rsi14 : 50;
-          const volRatio = typeof h.volRatio === 'number' ? h.volRatio : 1.0;
-          const instNet = typeof h.instNet === 'number' ? h.instNet : 0;
+          const klinePattern = String(h.klinePattern || '平盤整理');
+          const klineScore = typeof h.klineScore === 'number' ? h.klineScore : 0;
           const newsScore = typeof h.newsScore === 'number' ? h.newsScore : 0;
           const peakPrice = Math.max(safePrice, Number(h.peakPrice) || safePrice);
 
@@ -503,8 +504,8 @@
           let metricVal = 0;
           let safetyMarginPct = 0;
           if (h.type === 'stock') {
-            const safeEps = h.estEpsOrDiv > 0 ? h.estEpsOrDiv : 1;
-            metricVal = safePrice / safeEps;
+            const safeEstEps = h.estEpsOrDiv > 0 ? h.estEpsOrDiv : (h.currentEps > 0 ? h.currentEps : 1);
+            metricVal = safePrice / safeEstEps;
             const safeFairPe = h.fairPeOrYield > 0 ? h.fairPeOrYield : 20;
             safetyMarginPct = ((safeFairPe - metricVal) / safeFairPe) * 100;
           } else {
@@ -518,19 +519,13 @@
           const growthNorm = Math.max(20, Math.min(100, 50 + (h.yoyGrowth || 0) * 1.6));
           const fundScore = (valScore * 0.45 + fcfNorm * 0.3 + growthNorm * 0.25);
 
-          let chipScore = 55;
-          if (instNet >= 500) chipScore = 88;
-          else if (instNet > 0) chipScore = 72;
-          else if (instNet <= -500) chipScore = 28;
-          else if (instNet < 0) chipScore = 42;
-
+          // 技術面：布林 %B + RSI(14) + K線型態
           let techScore = 60;
           if (safePctB <= 0.25) techScore += 18;
           else if (safePctB >= 0.85) techScore -= 20;
           if (rsi14 <= 30) techScore += 15;
           else if (rsi14 >= 80) techScore -= 22;
-          if (safePctB <= 0.3 && volRatio >= 1.4) techScore += 10;
-          if (safePctB >= 0.85 && volRatio < 0.7) techScore -= 12;
+          techScore += Math.max(-15, Math.min(15, klineScore));
           techScore = Math.max(15, Math.min(100, techScore));
 
           let newsScoreNorm = Math.max(15, Math.min(100, 50 + newsScore * 0.5));
@@ -540,7 +535,7 @@
             newsTag = '利多出盡警戒';
           }
 
-          const score = (fundScore * wFund + chipScore * wChip + techScore * wTech + newsScoreNorm * wNews) / wSum;
+          const score = (fundScore * wFund + techScore * wTech + newsScoreNorm * wNews) / wSum;
 
           const stopPct = h.type === 'stock' ? 0.9 : 0.94;
           const hitTrailingStop = marketVal > 0 && safePrice <= peakPrice * stopPct && safePctB < 0.5;
@@ -557,7 +552,7 @@
             (hitTrailingStop ||
               safePctB >= 0.92 ||
               rsi14 >= 82 ||
-              (safePctB >= 0.85 && volRatio < 0.7));
+              (safePctB >= 0.85 && klineScore <= -10));
 
           if (shouldTrimSell) {
             trimPctOfPosition = hitTrailingStop ? 30 : safePctB >= 0.95 ? 25 : 15;
@@ -568,7 +563,7 @@
               actionType = 'trim';
               actionLabel = hitTrailingStop
                 ? `觸發移動停利・建議減碼 ${trimPctOfPosition}%`
-                : `高檔過熱/背離・建議減碼 ${trimPctOfPosition}%`;
+                : `高檔過熱/K線轉弱・建議減碼 ${trimPctOfPosition}%`;
             }
           } else if (score < minScore || rsi14 >= 78) {
             actionType = 'hold';
@@ -579,7 +574,7 @@
             if (isBearMarket) baseAllocationPct *= 0.5;
             desiredBuyAmount = (baseAllocationPct / 100) * totalAssets;
             actionType = 'buy';
-            actionLabel = isBearMarket ? '大盤破季線・減半買進' : '多維度共振・建議買進';
+            actionLabel = isBearMarket ? '大盤破季線・減半買進' : '三維度共振・建議買進';
           }
 
           return {
@@ -589,8 +584,8 @@
             peakPrice,
             bollingerPctB: safePctB,
             rsi14,
-            volRatio,
-            instNet,
+            klinePattern,
+            klineScore,
             newsScore,
             newsTag,
             marketVal,
@@ -600,7 +595,6 @@
             safetyMarginPct,
             score,
             fundScore,
-            chipScore,
             techScore,
             newsScoreNorm,
             hitTrailingStop,
@@ -616,7 +610,6 @@
         const totalTrimProceeds = firstPass.reduce((s, x) => s + x.trimAmount, 0);
         const effectiveCashPool = idleCash + (includeTrimProceeds ? totalTrimProceeds : 0);
 
-        // 風險管理防呆：以「閒置現金」為基準扣除戰略現金保留水位 + 套用單次最高動用上限
         const reservedCash = idleCash * (cashReservePct / 100);
         const deployableCash = Math.max(0, effectiveCashPool - reservedCash);
         const cappedCashPool = deployableCash * (maxDeployPct / 100);
@@ -702,14 +695,15 @@
           price: preset?.price ?? 100,
           prevClose: preset?.prevClose ?? 100,
           peakPrice: preset?.price ?? 100,
+          currentEps: preset?.currentEps ?? (rawCode.startsWith('00') ? 5 : 6),
           estEpsOrDiv: preset?.estEpsOrDiv ?? (rawCode.startsWith('00') ? 5 : 6),
           fairPeOrYield: preset?.fairPeOrYield ?? (rawCode.startsWith('00') ? 5 : 16),
           fcfScore: preset?.fcfScore ?? 4,
           yoyGrowth: preset?.yoyGrowth ?? 15,
           bollingerPctB: preset?.bollingerPctB ?? 0.4,
           rsi14: 50,
-          volRatio: 1.0,
-          instNet: 0,
+          klinePattern: '平盤整理',
+          klineScore: 0,
           newsScore: 0,
           newsTitle: '',
           shares: Number(newShares) || 0,
@@ -908,9 +902,9 @@
                             <div className="font-mono font-bold text-xs text-sky-600 dark:text-sky-300">{item.score.toFixed(0)}分</div>
                           </div>
                           <div className="bg-slate-50 dark:bg-slate-900/70 rounded-xl py-1.5 px-1">
-                            <div className="text-[10px] text-slate-500 dark:text-slate-400">法人籌碼</div>
-                            <div className={`font-mono font-bold text-xs ${item.instNet > 0 ? 'text-rose-500 dark:text-rose-400' : item.instNet < 0 ? 'text-emerald-600 dark:text-emerald-400' : 'text-slate-400'}`}>
-                              {item.instNet > 0 ? `+${item.instNet}張` : item.instNet < 0 ? `${item.instNet}張` : '0'}
+                            <div className="text-[10px] text-slate-500 dark:text-slate-400">{item.type === 'stock' ? '現/預估EPS' : '配息/殖利率'}</div>
+                            <div className="font-mono font-bold text-[11px] text-emerald-500 dark:text-emerald-300">
+                              {item.type === 'stock' ? `${Number(item.currentEps).toFixed(1)}/${Number(item.estEpsOrDiv).toFixed(1)}` : `${Number(item.estEpsOrDiv).toFixed(2)}`}
                             </div>
                           </div>
                           <div className="bg-slate-50 dark:bg-slate-900/70 rounded-xl py-1.5 px-1">
@@ -928,11 +922,11 @@
                         </div>
 
                         <div className="mt-2.5 flex items-center justify-between text-[11px]">
-                          <span className="text-slate-500 dark:text-slate-400 truncate max-w-[65%]">
+                          <span className="text-slate-500 dark:text-slate-400 truncate max-w-[58%]">
                             {item.actionLabel}
                           </span>
                           <span className="font-mono font-semibold text-indigo-500 dark:text-indigo-300">
-                            %B {Math.round(pctBPercent)}%・量比 {item.volRatio}x
+                            %B {Math.round(pctBPercent)}%・{item.klinePattern}
                           </span>
                         </div>
                       </div>
@@ -974,7 +968,7 @@
                           <div>
                             <div className="font-mono font-bold text-sm text-slate-900 dark:text-white">{b.ticker} {b.name}</div>
                             <div className="text-xs text-slate-500 dark:text-slate-400 font-mono mt-0.5">
-                              總分 {b.score.toFixed(0)} ・ 法人 {b.instNet}張 ・ RSI {b.rsi14}
+                              總分 {b.score.toFixed(0)} ・ {b.klinePattern} ・ RSI {b.rsi14}
                             </div>
                           </div>
                           <div className="text-right">
@@ -1073,7 +1067,7 @@
 
                 <section className="rounded-2xl bg-white dark:bg-iosCard border border-slate-200 dark:border-iosLine p-4 space-y-4">
                   <div className="flex items-center justify-between">
-                    <h2 className="text-sm font-bold text-slate-900 dark:text-white">四大客觀維度權重設定</h2>
+                    <h2 className="text-sm font-bold text-slate-900 dark:text-white">三大客觀維度權重設定</h2>
                     <button
                       type="button"
                       onClick={() => setShowFormulaInfo((v) => !v)}
@@ -1087,31 +1081,26 @@
                     <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-900/90 border border-slate-200 dark:border-iosLine text-[11px] text-slate-600 dark:text-slate-300 space-y-2 leading-relaxed">
                       <div>
                         <strong className="text-slate-900 dark:text-white">加權總分：</strong>
-                        (基本面×{weights.fundamental} + 籌碼×{weights.chip} + 技術×{weights.tech} + 消息×{weights.news}) ÷ {(weights.fundamental + weights.chip + weights.tech + weights.news) || 100}
+                        (基本面×{weights.fundamental} + 技術×{weights.tech} + 消息×{weights.news}) ÷ {(weights.fundamental + weights.tech + weights.news) || 100}
                       </div>
                       <div>
-                        <strong className="text-sky-500 dark:text-sky-300">1. 基本面 (Valuation/FCF/Growth)：</strong>
-                        估值安全邊際×45% + 自由現金流評級(1~5星×20)×30% + 營收成長(50+YoY×1.6)×25%。個股比對合理PE，ETF比對目標殖利率。
+                        <strong className="text-sky-500 dark:text-sky-300">1. 基本面 (預估EPS/FCF/成長)：</strong>
+                        以市場預估EPS計算預估PE安全邊際(45%) + 自由現金流評級(30%) + 營收成長(25%)。若無市場預估則自動以目前EPS替代。
                       </div>
                       <div>
-                        <strong className="text-rose-500 dark:text-rose-300">2. 籌碼面 (三大法人淨買賣超)：</strong>
-                        ≥+500張(88分)、&gt;0張(72分)、0張(55分)、&lt;0張(42分)、≤-500張(28分)。
+                        <strong className="text-emerald-500 dark:text-emerald-300">2. 技術面 (布林%B / RSI14 / K線型態)：</strong>
+                        基準60分；%B≤0.25(+18)、%B≥0.85(-20)；RSI≤30(+15)、RSI≥80(-22)；K線型態加減分（長下影線/紅K支撐 +5~+12，長上影線/黑K吞噬 -5~-12）。
                       </div>
                       <div>
-                        <strong className="text-emerald-500 dark:text-emerald-300">3. 技術面 (布林%B / RSI14 / 量比)：</strong>
-                        基準60分；%B≤0.25(+18)、%B≥0.85(-20)；RSI≤30(+15)、RSI≥80(-22)；低檔爆量(%B≤0.3且量比≥1.4)加10分；高檔量縮(%B≥0.85且量比&lt;0.7)扣12分。
-                      </div>
-                      <div>
-                        <strong className="text-amber-500 dark:text-amber-300">4. 消息面 (近7日新聞情緒)：</strong>
+                        <strong className="text-amber-500 dark:text-amber-300">3. 消息面 (近7日新聞情緒)：</strong>
                         50 + 新聞分數×0.5（限15~100分）；若新聞偏多(&gt;20)但%B&gt;0.85，強制降為35分（利多出盡警戒）。
                       </div>
                     </div>
                   )}
 
                   {[
-                    { key: 'fundamental', label: '基本面 (估值/FCF/成長)', color: 'accent-blue-500 text-sky-400' },
-                    { key: 'chip', label: '籌碼面 (三大法人買賣超)', color: 'accent-rose-500 text-rose-400' },
-                    { key: 'tech', label: '技術面 (布林/RSI/量價)', color: 'accent-emerald-500 text-emerald-400' },
+                    { key: 'fundamental', label: '基本面 (預估EPS/FCF/成長)', color: 'accent-blue-500 text-sky-400' },
+                    { key: 'tech', label: '技術面 (布林/RSI/K線)', color: 'accent-emerald-500 text-emerald-400' },
                     { key: 'news', label: '消息面 (近7日新聞情緒)', color: 'accent-amber-500 text-amber-400' }
                   ].map((w) => (
                     <div key={w.key}>
@@ -1224,9 +1213,9 @@
 
                 <div className="grid grid-cols-2 gap-2 text-xs pt-2 border-t border-iosLine">
                   <div className="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-900/70">基本面：{editingItem.fundScore.toFixed(0)}分</div>
-                  <div className="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-900/70">籌碼面：{editingItem.chipScore.toFixed(0)}分</div>
-                  <div className="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-900/70">技術面：{editingItem.techScore.toFixed(0)}分</div>
+                  <div className="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-900/70">技術面：{editingItem.techScore.toFixed(0)}分 ({editingItem.klinePattern})</div>
                   <div className="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-900/70">消息面：{editingItem.newsScoreNorm.toFixed(0)}分 ({editingItem.newsTag})</div>
+                  <div className="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-900/70">{editingItem.type === 'stock' ? `EPS：現 ${Number(editingItem.currentEps).toFixed(1)} / 預估 ${Number(editingItem.estEpsOrDiv).toFixed(1)}` : `配息：${Number(editingItem.estEpsOrDiv).toFixed(2)}`}</div>
                   <div className="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-900/70 col-span-2">波段高點：${editingItem.peakPrice} (移動停利觸發線：${(editingItem.peakPrice * (editingItem.type === 'stock' ? 0.9 : 0.94)).toFixed(2)})</div>
                 </div>
 
