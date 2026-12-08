@@ -200,14 +200,17 @@
       };
 
       const saveToCloud = async (updatedList) => {
-        if (!gasUrl) return;
+        if (!gasUrl) return false;
         try {
-          await fetch(gasUrl, {
+          const res = await fetch(gasUrl, {
             method: "POST",
             body: JSON.stringify({ action: "save", holdings: updatedList })
           });
+          const data = await res.json();
+          return data && data.status === "ok";
         } catch (e) {
           console.error("Save error:", e);
+          return false;
         }
       };
 
@@ -317,7 +320,7 @@
         });
       }, [holdings, totalAssets, singleOrderCap, weights, stockStopPct, etfStopPct]);
 
-      const handleAddStock = () => {
+      const handleAddStock = async () => {
         const code = normalizeCode(newCode);
         if (!code) return;
         const updated = [
@@ -341,10 +344,12 @@
           }
         ];
         setHoldings(updated);
-        saveToCloud(updated);
         setShowAddModal(false);
         setNewCode("");
-        setTimeout(syncFromCloud, 800);
+        const ok = await saveToCloud(updated);
+        if (ok) {
+          await syncFromCloud();
+        }
       };
 
       const handleUpdateHoldingField = (code, field, value) => {
@@ -352,10 +357,10 @@
         setHoldings(updated);
       };
 
-      const handleDelete = (code) => {
+      const handleDelete = async (code) => {
         const updated = holdings.filter(h => h.code !== code);
         setHoldings(updated);
-        saveToCloud(updated);
+        await saveToCloud(updated);
       };
 
       // 主題樣式變數
