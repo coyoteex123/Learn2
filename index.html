@@ -1,127 +1,57 @@
 <!DOCTYPE html>
-<html lang="zh-TW" class="dark">
+<html lang="zh-TW">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
-  <meta name="theme-color" content="#020617" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-  <meta name="apple-mobile-web-app-title" content="台股量化決策" />
-  <title>台股與ETF量化庫存決策 App</title>
+  <title>台股量化庫存決策 v3.2</title>
   <script src="https://cdn.tailwindcss.com"></script>
   <script crossorigin src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
   <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
   <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
-  <script>
-    tailwind.config = {
-      darkMode: 'class',
-      theme: {
-        extend: {
-          colors: {
-            iosBg: '#020617',
-            iosCard: '#0f172a',
-            iosElevated: '#1e293b',
-            iosLine: 'rgba(148, 163, 184, 0.16)'
-          },
-          fontFamily: {
-            sans: ['-apple-system', 'BlinkMacSystemFont', '"SF Pro TC"', '"PingFang TC"', '"Noto Sans TC"', 'sans-serif'],
-            mono: ['"SF Mono"', 'ui-monospace', 'SFMono-Regular', 'Menlo', 'Monaco', 'Consolas', 'monospace']
-          }
-        }
-      }
-    };
-  </script>
   <style>
-    :root {
-      --sat: env(safe-area-inset-top, 0px);
-      --sab: env(safe-area-inset-bottom, 0px);
-    }
-    html, body {
-      -webkit-tap-highlight-color: transparent;
-      overscroll-behavior-y: none;
-      overflow-x: hidden;
-    }
-    html.dark, html.dark body {
-      background-color: #020617;
+    body {
+      background-color: #0b1120;
       color: #f8fafc;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+      -webkit-tap-highlight-color: transparent;
     }
-    html:not(.dark), html:not(.dark) body {
-      background-color: #f8fafc;
-      color: #0f172a;
-    }
-    .safe-top {
-      padding-top: max(12px, var(--sat));
-    }
-    .safe-bottom-bar {
-      padding-bottom: max(10px, var(--sab));
-    }
-    .safe-bottom-content {
-      padding-bottom: calc(92px + var(--sab));
-    }
-    @keyframes flashRed {
-      0% { background-color: rgba(244, 63, 94, 0.35); }
-      100% { background-color: transparent; }
-    }
-    @keyframes flashGreen {
-      0% { background-color: rgba(16, 185, 129, 0.35); }
-      100% { background-color: transparent; }
-    }
-    .animate-flash-up {
-      animation: flashRed 0.9s ease-out;
-    }
-    .animate-flash-down {
-      animation: flashGreen 0.9s ease-out;
-    }
-    ::-webkit-scrollbar {
-      width: 4px;
-      height: 4px;
-    }
-    ::-webkit-scrollbar-thumb {
-      background: rgba(148, 163, 184, 0.25);
-      border-radius: 999px;
-    }
+    .pb-safe { padding-bottom: env(safe-area-inset-bottom, 16px); }
   </style>
 </head>
 <body>
   <div id="root"></div>
 
   <script type="text/babel">
-    const { useState, useEffect, useMemo, useRef, useCallback } = React;
+    const { useState, useEffect, useMemo, Component } = React;
 
-    const STORAGE_KEY = 'tw_quant_iphone_pwa_v1';
-    const DEFAULT_GAS_URL = 'https://script.google.com/macros/s/AKfycbyX61H_eb-_R3HIbTNktHpTNm9-uN4_K3IsQhty3XfDXXkKiHhBYObkx2ztTKkVwuiwgA/exec';
+    const APP_VERSION = "v3.2";
+    const DEFAULT_GAS_URL = "https://script.google.com/macros/s/AKfycbyX61H_eb-_R3HIbTNktHpTNm9-uN4_K3IsQhty3XfDXXkKiHhBYObkx2ztTKkVwuiwgA/exec";
 
-    function normalizeTicker(raw) {
-      const t = String(raw || '').trim().toUpperCase();
-      if (/^\d{2,3}$/.test(t)) return '00' + t;
-      return t;
-    }
-
-    class ErrorBoundary extends React.Component {
+    // ErrorBoundary 防黑屏
+    class ErrorBoundary extends Component {
       constructor(props) {
         super(props);
-        this.state = { hasError: false, errorMsg: '' };
+        this.state = { hasError: false, errorMsg: "" };
       }
       static getDerivedStateFromError(error) {
-        return { hasError: true, errorMsg: error?.message || '未知錯誤' };
+        return { hasError: true, errorMsg: error.toString() };
       }
       render() {
         if (this.state.hasError) {
           return (
-            <div className="min-h-screen bg-slate-950 text-white flex flex-col items-center justify-center p-6 text-center space-y-4">
-              <div className="text-3xl">⚠️</div>
-              <h2 className="text-lg font-bold">畫面載入發生異常</h2>
-              <p className="text-xs text-slate-400 font-mono break-all max-w-xs">{this.state.errorMsg}</p>
-              <button
-                type="button"
-                onClick={() => {
-                  try { localStorage.removeItem(STORAGE_KEY); } catch {}
-                  window.location.reload();
-                }}
-                className="px-5 py-3 rounded-xl bg-blue-600 text-sm font-bold text-white"
-              >
-                清除快取並重新載入
-              </button>
+            <div className="min-h-screen bg-slate-950 text-slate-100 flex flex-col items-center justify-center p-6 text-center">
+              <div className="bg-slate-900 border border-rose-500/40 rounded-2xl p-6 max-w-sm w-full">
+                <h2 className="text-lg font-bold text-rose-400 mb-2">畫面載入異常</h2>
+                <p className="text-xs text-slate-400 mb-4 break-all">{this.state.errorMsg}</p>
+                <button
+                  onClick={() => { localStorage.clear(); window.location.reload(); }}
+                  className="w-full py-2.5 bg-rose-600 hover:bg-rose-500 rounded-xl text-sm font-semibold"
+                >
+                  一鍵清除快取並恢復
+                </button>
+              </div>
             </div>
           );
         }
@@ -129,1108 +59,564 @@
       }
     }
 
-    const PRESET_DB = {
-      '2330': { ticker: '2330', name: '台積電', type: 'stock', price: 1065, prevClose: 1054, estEpsOrDiv: 78.75, fairPeOrYield: 22.0, fcfScore: 5, yoyGrowth: 32.5, bollingerPctB: 0.42 },
-      '00981A': { ticker: '00981A', name: '主動統一台股增長', type: 'etf', price: 21.24, prevClose: 21.3, estEpsOrDiv: 0.62, fairPeOrYield: 5.0, fcfScore: 4, yoyGrowth: 24.0, bollingerPctB: 0.22 },
-      '0050': { ticker: '0050', name: '元大台灣50', type: 'etf', price: 196.5, prevClose: 195.6, estEpsOrDiv: 6.8, fairPeOrYield: 3.5, fcfScore: 5, yoyGrowth: 18.5, bollingerPctB: 0.36 },
-      '2317': { ticker: '2317', name: '鴻海', type: 'stock', price: 214.0, prevClose: 211.5, estEpsOrDiv: 14.8, fairPeOrYield: 16.0, fcfScore: 4, yoyGrowth: 21.0, bollingerPctB: 0.28 },
-      '2454': { ticker: '2454', name: '聯發科', type: 'stock', price: 1320, prevClose: 1305, estEpsOrDiv: 68.0, fairPeOrYield: 20.5, fcfScore: 5, yoyGrowth: 26.4, bollingerPctB: 0.48 },
-      '00878': { ticker: '00878', name: '國泰永續高股息', type: 'etf', price: 22.85, prevClose: 22.75, estEpsOrDiv: 1.85, fairPeOrYield: 7.5, fcfScore: 4, yoyGrowth: 11.2, bollingerPctB: 0.31 },
-      '0056': { ticker: '0056', name: '元大高股息', type: 'etf', price: 37.9, prevClose: 37.75, estEpsOrDiv: 3.1, fairPeOrYield: 7.5, fcfScore: 4, yoyGrowth: 12.8, bollingerPctB: 0.24 },
-      '00919': { ticker: '00919', name: '群益台灣精選高息', type: 'etf', price: 23.65, prevClose: 23.5, estEpsOrDiv: 2.15, fairPeOrYield: 8.0, fcfScore: 4, yoyGrowth: 14.5, bollingerPctB: 0.29 }
-    };
+    // 代號補零防呆
+    function normalizeCode(raw) {
+      let c = String(raw || "").trim();
+      if (/^\d{2,3}$/.test(c)) c = c.padStart(4, "0");
+      return c;
+    }
 
-    const INITIAL_HOLDINGS = [];
-
-    function formatLotsAndShares(shares) {
-      const s = Math.max(0, Math.floor(Number(shares) || 0));
-      if (s === 0) return '0 股';
-      const lots = Math.floor(s / 1000);
-      const odd = s % 1000;
-      if (lots > 0 && odd > 0) return `${lots} 張 + ${odd} 股`;
-      if (lots > 0) return `${lots} 張`;
-      return `${odd} 股 (零股)`;
+    // 判斷是否為台股盤中 (週一至週五 09:00 ~ 13:35)
+    function isMarketOpen() {
+      const now = new Date();
+      const day = now.getDay();
+      if (day === 0 || day === 6) return false;
+      const mins = now.getHours() * 60 + now.getMinutes();
+      return mins >= 540 && mins <= 815;
     }
 
     function sanitizeHoldings(list) {
       if (!Array.isArray(list)) return [];
       return list
-        .filter((h) => h && typeof h === 'object' && h.ticker)
-        .map((h) => {
-          const code = normalizeTicker(h.ticker);
-          const p = Number(h.price) > 0 ? Number(h.price) : 100;
-          const prevPeak = Number(h.peakPrice) > 0 ? Number(h.peakPrice) : p;
-          return {
-            ...h,
-            id: h.id || `h-${code}-${Math.random().toString(36).slice(2, 7)}`,
-            ticker: code,
-            name: String(h.name || `台股 ${code}`),
-            type: h.type === 'etf' || code.startsWith('00') ? 'etf' : 'stock',
-            price: p,
-            prevClose: Number(h.prevClose) > 0 ? Number(h.prevClose) : p,
-            peakPrice: Math.max(p, prevPeak),
-            shares: Number(h.shares) >= 0 ? Number(h.shares) : 0,
-            targetPct: Number(h.targetPct) >= 0 ? Number(h.targetPct) : 10,
-            estEpsOrDiv: Number(h.estEpsOrDiv) > 0 ? Number(h.estEpsOrDiv) : 5,
-            fairPeOrYield: Number(h.fairPeOrYield) > 0 ? Number(h.fairPeOrYield) : 15,
-            fcfScore: Number(h.fcfScore) >= 1 ? Number(h.fcfScore) : 4,
-            yoyGrowth: typeof h.yoyGrowth === 'number' && !Number.isNaN(h.yoyGrowth) ? h.yoyGrowth : 15,
-            bollingerPctB: typeof h.bollingerPctB === 'number' && !Number.isNaN(h.bollingerPctB) ? h.bollingerPctB : 0.4,
-            rsi14: typeof h.rsi14 === 'number' && !Number.isNaN(h.rsi14) ? h.rsi14 : 50,
-            volRatio: typeof h.volRatio === 'number' && !Number.isNaN(h.volRatio) ? h.volRatio : 1.0,
-            instNet: typeof h.instNet === 'number' && !Number.isNaN(h.instNet) ? h.instNet : 0,
-            newsScore: typeof h.newsScore === 'number' && !Number.isNaN(h.newsScore) ? h.newsScore : 0,
-            newsTitle: String(h.newsTitle || '')
-          };
-        });
-    }
-
-    function loadInitialState() {
-      try {
-        const raw = localStorage.getItem(STORAGE_KEY);
-        if (!raw) return null;
-        const parsed = JSON.parse(raw);
-        if (parsed && Array.isArray(parsed.holdings)) {
-          parsed.holdings = sanitizeHoldings(parsed.holdings);
-        }
-        return parsed;
-      } catch {
-        return null;
-      }
-    }
-
-    function isTwMarketOpen(now = new Date()) {
-      const utcMs = now.getTime() + now.getTimezoneOffset() * 60000;
-      const twDate = new Date(utcMs + 8 * 3600000);
-      const day = twDate.getDay();
-      if (day === 0 || day === 6) return false;
-      const mins = twDate.getHours() * 60 + twDate.getMinutes();
-      return mins >= 9 * 60 && mins <= 13 * 60 + 35;
-    }
-
-    async function fetchGasSync(gasUrl) {
-      if (!gasUrl || !gasUrl.includes('script.google.com')) return null;
-      const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), 14000);
-      try {
-        const sep = gasUrl.includes('?') ? '&' : '?';
-        const res = await fetch(`${gasUrl.trim()}${sep}action=sync&_=${Date.now()}`, {
-          cache: 'no-store',
-          signal: controller.signal
-        });
-        clearTimeout(timer);
-        if (!res.ok) return null;
-        const json = await res.json();
-        if (json && json.ok && Array.isArray(json.holdings)) {
-          return {
-            holdings: json.holdings.map((h) => ({ ...h, ticker: normalizeTicker(h.ticker) })),
-            market: json.market || { status: 'neutral', price: 0, ma60: 0 }
-          };
-        }
-        return null;
-      } catch {
-        clearTimeout(timer);
-        return null;
-      }
-    }
-
-    async function saveHoldingsToGas(gasUrl, holdingsList) {
-      if (!gasUrl || !gasUrl.includes('script.google.com')) return false;
-      try {
-        const payload = holdingsList.map((h) => ({
-          ticker: normalizeTicker(h.ticker),
-          name: h.name,
-          shares: h.shares,
-          targetPct: h.targetPct,
-          price: h.price,
-          prevClose: h.prevClose || h.price
+        .filter(item => item && item.code)
+        .map(item => ({
+          code: normalizeCode(item.code),
+          name: String(item.name || ""),
+          shares: Number(item.shares) || 0,
+          targetPct: Number(item.targetPct) || 0,
+          price: Number(item.price) || 0,
+          prevClose: Number(item.prevClose) || 0,
+          eps: Number.isFinite(Number(item.eps)) ? Number(item.eps) : 0,
+          fairPe: Number.isFinite(Number(item.fairPe)) ? Number(item.fairPe) : 20,
+          rsi14: Number.isFinite(Number(item.rsi14)) ? Number(item.rsi14) : 50,
+          bollingerPctB: Number.isFinite(Number(item.bollingerPctB)) ? Number(item.bollingerPctB) : 0.5,
+          volRatio: Number.isFinite(Number(item.volRatio)) ? Number(item.volRatio) : 1,
+          instNet: Number.isFinite(Number(item.instNet)) ? Number(item.instNet) : 0,
+          newsScore: Number.isFinite(Number(item.newsScore)) ? Number(item.newsScore) : 0,
+          controlPrice: Number.isFinite(Number(item.controlPrice)) ? Number(item.controlPrice) : 0,
+          controlStatus: item.controlStatus || "support",
+          peakPrice: Number.isFinite(Number(item.peakPrice)) ? Number(item.peakPrice) : (Number(item.price) || 0)
         }));
-        await fetch(gasUrl.trim(), {
-          method: 'POST',
-          headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-          body: JSON.stringify({ action: 'save', holdings: payload })
-        });
-        return true;
-      } catch {
-        return false;
-      }
     }
 
-    const IconWallet = () => (
-      <svg className="w-5 h-5" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24">
-        <path strokeLinecap="round" strokeLinejoin="round" d="M19 7V4a1 1 0 00-1-1H5a2 2 0 000 4h15a1 1 0 011 1v4h-3a2 2 0 000 4h3a1 1 0 001-1v-2a1 1 0 00-1-1" />
-        <path strokeLinecap="round" strokeLinejoin="round" d="M3 5v14a2 2 0 002 2h15a1 1 0 001-1v-4" />
-      </svg>
-    );
-
-    const IconChecklist = () => (
-      <svg className="w-5 h-5" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24">
-        <path strokeLinecap="round" strokeLinejoin="round" d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2" />
-        <rect x="9" y="3" width="6" height="4" rx="1" />
-        <path strokeLinecap="round" strokeLinejoin="round" d="M9 12l2 2 4-4m-6 6h6" />
-      </svg>
-    );
-
-    const IconSliders = () => (
-      <svg className="w-5 h-5" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24">
-        <line x1="4" y1="21" x2="4" y2="14" /><line x1="4" y1="10" x2="4" y2="3" />
-        <line x1="12" y1="21" x2="12" y2="12" /><line x1="12" y1="8" x2="12" y2="3" />
-        <line x1="20" y1="21" x2="20" y2="16" /><line x1="20" y1="12" x2="20" y2="3" />
-        <line x1="1" y1="14" x2="7" y2="14" /><line x1="9" y1="8" x2="15" y2="8" /><line x1="17" y1="16" x2="23" y2="16" />
-      </svg>
-    );
+    function getBollingerDesc(pctB) {
+      if (pctB <= 0.2) return { label: "下軌超跌區", short: "下軌低檔", color: "bg-emerald-500", text: "text-emerald-400" };
+      if (pctB < 0.45) return { label: "中軌下方整理", short: "中下軌", color: "bg-sky-500", text: "text-sky-400" };
+      if (pctB <= 0.75) return { label: "中軌上方盤整", short: "中軌", color: "bg-indigo-500", text: "text-indigo-400" };
+      if (pctB < 0.9) return { label: "上軌偏強區", short: "上軌區", color: "bg-amber-500", text: "text-amber-400" };
+      return { label: "上軌過熱區", short: "上軌過熱", color: "bg-rose-500", text: "text-rose-400" };
+    }
 
     function App() {
-      const saved = useMemo(() => loadInitialState(), []);
-
-      const [activeTab, setActiveTab] = useState('portfolio');
-      const [idleCash, setIdleCash] = useState(() =>
-        typeof saved?.idleCash === 'number' ? saved.idleCash : 2500000
-      );
-      const [includeTrimProceeds, setIncludeTrimProceeds] = useState(() =>
-        typeof saved?.includeTrimProceeds === 'boolean' ? saved.includeTrimProceeds : true
-      );
-      // 新增防呆機制設定：單次最高動用現金上限(%) 與 戰略保留現金水位(% 總資產)
-      const [maxDeployPct, setMaxDeployPct] = useState(() =>
-        typeof saved?.maxDeployPct === 'number' ? saved.maxDeployPct : 40
-      );
-      const [cashReservePct, setCashReservePct] = useState(() =>
-        typeof saved?.cashReservePct === 'number' ? saved.cashReservePct : 15
-      );
-
-      const [holdings, setHoldings] = useState(() =>
-        Array.isArray(saved?.holdings) ? saved.holdings : INITIAL_HOLDINGS
-      );
-      const [marketInfo, setMarketInfo] = useState(() =>
-        saved?.marketInfo || { status: 'neutral', price: 0, ma60: 0 }
-      );
-      const [weights, setWeights] = useState(() => ({
-        fundamental: saved?.weights?.fundamental ?? 35,
-        chip: saved?.weights?.chip ?? 25,
-        tech: saved?.weights?.tech ?? 25,
-        news: saved?.weights?.news ?? 15
-      }));
-      const [minScore, setMinScore] = useState(() =>
-        typeof saved?.minScore === 'number' ? saved.minScore : 55
-      );
-      const [trackInterval, setTrackInterval] = useState(() =>
-        typeof saved?.trackInterval === 'number' ? saved.trackInterval : 30
-      );
-      const [theme, setTheme] = useState(() =>
-        saved?.theme === 'light' ? 'light' : 'dark'
-      );
-      const [sheetSourceUrl, setSheetSourceUrl] = useState(() =>
-        typeof saved?.sheetSourceUrl === 'string' && saved.sheetSourceUrl.includes('script.google.com')
-          ? saved.sheetSourceUrl
-          : DEFAULT_GAS_URL
-      );
-      const [countdown, setCountdown] = useState(30);
-      const [isRefreshing, setIsRefreshing] = useState(false);
-      const [marketOpen, setMarketOpen] = useState(() => isTwMarketOpen());
-      const [lastUpdatedTime, setLastUpdatedTime] = useState('');
-      const [cashExpanded, setCashExpanded] = useState(false);
-      const [flashMap, setFlashMap] = useState({});
-
-      const [editingId, setEditingId] = useState(null);
-      const [showAddModal, setShowAddModal] = useState(false);
-      const [toast, setToast] = useState(null);
-      const [copiedOrders, setCopiedOrders] = useState(false);
-
-      const [newCode, setNewCode] = useState('');
-      const [newShares, setNewShares] = useState(1000);
-      const [newTargetPct, setNewTargetPct] = useState(10);
-
-      const holdingsRef = useRef(holdings);
-      const refreshLockRef = useRef(false);
-      useEffect(() => {
-        holdingsRef.current = holdings;
-      }, [holdings]);
-
-      const showToast = useCallback((msg) => {
-        setToast(msg);
-        setTimeout(() => {
-          setToast((prev) => (prev === msg ? null : prev));
-        }, 2800);
-      }, []);
-
-      useEffect(() => {
-        const rootEl = document.documentElement;
-        if (theme === 'dark') rootEl.classList.add('dark');
-        else rootEl.classList.remove('dark');
-        const metaTheme = document.querySelector('meta[name="theme-color"]');
-        if (metaTheme) {
-          metaTheme.setAttribute('content', theme === 'dark' ? '#020617' : '#f8fafc');
-        }
-      }, [theme]);
-
-      useEffect(() => {
+      const [tab, setTab] = useState("holdings");
+      const [gasUrl, setGasUrl] = useState(() => {
+        const params = new URLSearchParams(window.location.search);
+        return params.get("api") || localStorage.getItem("gas_url") || DEFAULT_GAS_URL;
+      });
+      const [holdings, setHoldings] = useState(() => {
         try {
-          localStorage.setItem(
-            STORAGE_KEY,
-            JSON.stringify({
-              idleCash,
-              includeTrimProceeds,
-              maxDeployPct,
-              cashReservePct,
-              holdings,
-              marketInfo,
-              weights,
-              minScore,
-              trackInterval,
-              theme,
-              sheetSourceUrl
-            })
-          );
-        } catch {}
-      }, [idleCash, includeTrimProceeds, maxDeployPct, cashReservePct, holdings, marketInfo, weights, minScore, trackInterval, theme, sheetSourceUrl]);
+          const v2 = localStorage.getItem("tw_holdings_v2");
+          const v1 = localStorage.getItem("tw_holdings");
+          const saved = JSON.parse(v2 || v1 || "[]");
+          return sanitizeHoldings(saved);
+        } catch { return []; }
+      });
+      const [cash, setCash] = useState(() => Number(localStorage.getItem("tw_cash")) || 700000);
+      const [reservePct, setReservePct] = useState(() => {
+        const v = localStorage.getItem("tw_reserve_pct");
+        return v !== null ? Number(v) : 15;
+      });
+      const [maxDeployPct, setMaxDeployPct] = useState(() => {
+        const v = localStorage.getItem("tw_max_deploy_pct");
+        return v !== null ? Number(v) : 40;
+      });
+      const [marketAbove60, setMarketAbove60] = useState(true);
+      const [syncing, setSyncing] = useState(false);
+      const [lastSync, setLastSync] = useState("");
+      const [showCashEdit, setShowCashEdit] = useState(false);
+      const [showAddModal, setShowAddModal] = useState(false);
+      const [newCode, setNewCode] = useState("");
+      const [newShares, setNewShares] = useState("1000");
+      const [newTarget, setNewTarget] = useState("20");
+      const [newEps, setNewEps] = useState("");
 
-      const triggerPriceTick = useCallback(
-        async (manual = false) => {
-          if (refreshLockRef.current) {
-            if (manual) showToast('正在同步雲端數據中，請稍候...');
-            return;
-          }
-          refreshLockRef.current = true;
-          setIsRefreshing(true);
-          setMarketOpen(isTwMarketOpen());
+      useEffect(() => {
+        localStorage.setItem("tw_holdings_v2", JSON.stringify(holdings));
+      }, [holdings]);
+      useEffect(() => { localStorage.setItem("tw_cash", String(cash)); }, [cash]);
+      useEffect(() => { localStorage.setItem("tw_reserve_pct", String(reservePct)); }, [reservePct]);
+      useEffect(() => { localStorage.setItem("tw_max_deploy_pct", String(maxDeployPct)); }, [maxDeployPct]);
+      useEffect(() => { localStorage.setItem("gas_url", gasUrl); }, [gasUrl]);
 
-          try {
-            const baseList = [...holdingsRef.current];
-            const gasRes = await fetchGasSync(sheetSourceUrl);
-            if (gasRes && Array.isArray(gasRes.holdings)) {
-              if (gasRes.market) setMarketInfo(gasRes.market);
-              const nextFlash = {};
-              const nextHoldings = gasRes.holdings.map((row) => {
-                const code = normalizeTicker(row.ticker);
-                const existing = baseList.find((h) => h.ticker === code);
-                const preset = PRESET_DB[code];
-                const nextPrice = Number(row.price) > 0 ? Number(row.price) : (existing?.price ?? preset?.price ?? 100);
-                const nextPrev = Number(row.prevClose) > 0 ? Number(row.prevClose) : (existing?.prevClose ?? nextPrice);
-                const nextPeak = Math.max(nextPrice, existing?.peakPrice ?? nextPrice);
-                if (existing) {
-                  if (nextPrice > existing.price) nextFlash[existing.id] = 'up';
-                  else if (nextPrice < existing.price) nextFlash[existing.id] = 'down';
-                }
+      const syncFromCloud = async () => {
+        if (!gasUrl || syncing) return;
+        setSyncing(true);
+        try {
+          const controller = new AbortController();
+          const timer = setTimeout(() => controller.abort(), 30000);
+          const res = await fetch(`${gasUrl}?action=sync`, { signal: controller.signal });
+          clearTimeout(timer);
+          const data = await res.json();
+          if (data.status === "ok" && Array.isArray(data.holdings)) {
+            setHoldings(prev => {
+              const prevMap = {};
+              prev.forEach(p => { prevMap[p.code] = p; });
+              return sanitizeHoldings(data.holdings.map(h => {
+                const old = prevMap[normalizeCode(h.code)];
+                const peak = Math.max(old?.peakPrice || 0, Number(h.price) || 0);
                 return {
-                  id: existing?.id || `h-${code}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-                  ticker: code,
-                  name: row.name || existing?.name || preset?.name || `台股 ${code}`,
-                  type: code.startsWith('00') ? 'etf' : 'stock',
-                  price: nextPrice,
-                  prevClose: nextPrev,
-                  peakPrice: nextPeak,
-                  estEpsOrDiv: existing?.estEpsOrDiv ?? preset?.estEpsOrDiv ?? (code.startsWith('00') ? 5 : 6),
-                  fairPeOrYield: existing?.fairPeOrYield ?? preset?.fairPeOrYield ?? (code.startsWith('00') ? 5 : 16),
-                  fcfScore: existing?.fcfScore ?? preset?.fcfScore ?? 4,
-                  yoyGrowth: existing?.yoyGrowth ?? preset?.yoyGrowth ?? 15,
-                  bollingerPctB: typeof row.bollingerPctB === 'number' ? row.bollingerPctB : (existing?.bollingerPctB ?? 0.4),
-                  rsi14: typeof row.rsi14 === 'number' ? row.rsi14 : (existing?.rsi14 ?? 50),
-                  volRatio: typeof row.volRatio === 'number' ? row.volRatio : (existing?.volRatio ?? 1.0),
-                  instNet: typeof row.instNet === 'number' ? row.instNet : (existing?.instNet ?? 0),
-                  newsScore: typeof row.newsScore === 'number' ? row.newsScore : (existing?.newsScore ?? 0),
-                  newsTitle: row.newsTitle || existing?.newsTitle || '',
-                  shares: typeof row.shares === 'number' ? row.shares : (existing?.shares ?? 0),
-                  targetPct: typeof row.targetPct === 'number' ? row.targetPct : (existing?.targetPct ?? 10)
+                  ...h,
+                  eps: h.eps || old?.eps || 0,
+                  fairPe: h.fairPe || old?.fairPe || 20,
+                  peakPrice: peak
                 };
-              });
-              setHoldings(nextHoldings);
-              setFlashMap(nextFlash);
-              setLastUpdatedTime(new Date().toLocaleTimeString('zh-TW', { hour12: false }));
-              if (manual) showToast('已同步報價、法人籌碼、RSI 與新聞情緒');
-              setTimeout(() => setFlashMap({}), 900);
-            } else if (manual) {
-              showToast('雲端同步逾時，已保留既有資料');
+              }));
+            });
+            if (data.market && typeof data.market.above60MA === "boolean") {
+              setMarketAbove60(data.market.above60MA);
             }
-          } catch {
-            if (manual) showToast('同步發生錯誤，請稍後再試');
-          } finally {
-            refreshLockRef.current = false;
-            setIsRefreshing(false);
+            const now = new Date();
+            setLastSync(now.toTimeString().slice(0, 8));
           }
-        },
-        [showToast, sheetSourceUrl]
-      );
+        } catch (e) {
+          console.error("Sync error:", e);
+        } finally {
+          setSyncing(false);
+        }
+      };
 
-      useEffect(() => {
-        triggerPriceTick(false);
-      }, [triggerPriceTick]);
-
-      useEffect(() => {
-        setCountdown(trackInterval > 0 ? trackInterval : 0);
-      }, [trackInterval]);
-
-      useEffect(() => {
-        if (trackInterval <= 0) return;
-        const id = setInterval(() => {
-          const open = isTwMarketOpen();
-          setMarketOpen(open);
-          if (!open) return;
-          setCountdown((prev) => {
-            const nextVal = prev <= 1 ? trackInterval : prev - 1;
-            if (prev <= 1) setTimeout(() => triggerPriceTick(false), 0);
-            return nextVal;
+      const saveToCloud = async (updatedList) => {
+        if (!gasUrl) return;
+        try {
+          await fetch(gasUrl, {
+            method: "POST",
+            body: JSON.stringify({ action: "save", holdings: updatedList })
           });
-        }, 1000);
-        return () => clearInterval(id);
-      }, [trackInterval, triggerPriceTick]);
+        } catch (e) {
+          console.error("Save error:", e);
+        }
+      };
 
-      const analyzed = useMemo(() => {
-        const totalMarketVal = holdings.reduce((sum, h) => sum + (h.price || 0) * (h.shares || 0), 0);
-        const totalAssets = totalMarketVal + idleCash;
-        const wFund = weights.fundamental ?? 35;
-        const wChip = weights.chip ?? 25;
-        const wTech = weights.tech ?? 25;
-        const wNews = weights.news ?? 15;
-        const wSum = wFund + wChip + wTech + wNews || 100;
-        const isBearMarket = marketInfo?.status === 'bear';
+      useEffect(() => {
+        syncFromCloud();
+        const interval = setInterval(() => {
+          if (isMarketOpen()) syncFromCloud();
+        }, 30000);
+        return () => clearInterval(interval);
+      }, [gasUrl]);
 
-        const firstPass = holdings.map((h) => {
-          const safePrice = Number(h.price) > 0 ? Number(h.price) : 100;
-          const safeShares = Number(h.shares) >= 0 ? Number(h.shares) : 0;
-          const safePctB = typeof h.bollingerPctB === 'number' ? h.bollingerPctB : 0.4;
-          const rsi14 = typeof h.rsi14 === 'number' ? h.rsi14 : 50;
-          const volRatio = typeof h.volRatio === 'number' ? h.volRatio : 1.0;
-          const instNet = typeof h.instNet === 'number' ? h.instNet : 0;
-          const newsScore = typeof h.newsScore === 'number' ? h.newsScore : 0;
-          const peakPrice = Math.max(safePrice, Number(h.peakPrice) || safePrice);
+      // 計算資產與風控水位
+      const totalStockValue = useMemo(() =>
+        holdings.reduce((sum, h) => sum + (h.price * h.shares), 0), [holdings]);
+      const totalAssets = totalStockValue + cash;
+      const reserveAmount = Math.round(totalAssets * (reservePct / 100));
+      const investableCash = Math.max(0, cash - reserveAmount);
+      const marketMultiplier = marketAbove60 ? 1 : 0.5;
+      const singleOrderCap = Math.round(investableCash * (maxDeployPct / 100) * marketMultiplier);
 
-          const marketVal = safePrice * safeShares;
-          const currentPct = totalAssets > 0 ? (marketVal / totalAssets) * 100 : 0;
-          const baseClose = h.prevClose || safePrice;
-          const dayChangePct = baseClose > 0 ? ((safePrice - baseClose) / baseClose) * 100 : 0;
+      // 量化評分與訊號計算（已將大量控價線納入評分與風控）
+      const analyzedHoldings = useMemo(() => {
+        return holdings.map(h => {
+          const val = h.price * h.shares;
+          const currentPct = totalAssets > 0 ? (val / totalAssets) * 100 : 0;
+          const isEtf = h.code.startsWith("00");
 
-          let metricVal = 0;
-          let safetyMarginPct = 0;
-          if (h.type === 'stock') {
-            const safeEps = h.estEpsOrDiv > 0 ? h.estEpsOrDiv : 1;
-            metricVal = safePrice / safeEps;
-            const safeFairPe = h.fairPeOrYield > 0 ? h.fairPeOrYield : 20;
-            safetyMarginPct = ((safeFairPe - metricVal) / safeFairPe) * 100;
-          } else {
-            const safeDiv = h.estEpsOrDiv > 0 ? h.estEpsOrDiv : 0;
-            metricVal = safePrice > 0 ? (safeDiv / safePrice) * 100 : 0;
-            const safeTargetYield = h.fairPeOrYield > 0 ? h.fairPeOrYield : 5;
-            safetyMarginPct = ((metricVal - safeTargetYield) / safeTargetYield) * 100;
-          }
-          const valScore = Math.max(20, Math.min(100, 70 + safetyMarginPct * 1.5));
-          const fcfNorm = Math.max(20, Math.min(100, (h.fcfScore || 4) * 20));
-          const growthNorm = Math.max(20, Math.min(100, 50 + (h.yoyGrowth || 0) * 1.6));
-          const fundScore = (valScore * 0.45 + fcfNorm * 0.3 + growthNorm * 0.25);
+          // 預估本益比 & 安全邊際
+          const estPe = !isEtf && h.eps > 0 && h.price > 0 ? (h.price / h.eps) : 0;
+          const fairPrice = !isEtf && h.eps > 0 ? h.eps * (h.fairPe || 20) : (h.controlPrice > 0 ? h.controlPrice * 1.05 : h.price);
+          const marginOfSafety = h.price > 0 && fairPrice > 0 ? Math.round(((fairPrice - h.price) / fairPrice) * 100) : 0;
 
-          let chipScore = 55;
-          if (instNet >= 500) chipScore = 88;
-          else if (instNet > 0) chipScore = 72;
-          else if (instNet <= -500) chipScore = 28;
-          else if (instNet < 0) chipScore = 42;
+          // 1. 技術面分數 (RSI + 布林 %B + 控價線)
+          let techScore = 50;
+          if (h.rsi14 < 35) techScore += 20;
+          else if (h.rsi14 > 75) techScore -= 20;
+          if (h.bollingerPctB < 0.25) techScore += 15;
+          else if (h.bollingerPctB > 0.85) techScore -= 15;
 
-          let techScore = 60;
-          if (safePctB <= 0.25) techScore += 18;
-          else if (safePctB >= 0.85) techScore -= 20;
-          if (rsi14 <= 30) techScore += 15;
-          else if (rsi14 >= 80) techScore -= 22;
-          if (safePctB <= 0.3 && volRatio >= 1.4) techScore += 10;
-          if (safePctB >= 0.85 && volRatio < 0.7) techScore -= 12;
-          techScore = Math.max(15, Math.min(100, techScore));
+          if (h.controlStatus === "breakout") techScore += 15;
+          else if (h.controlStatus === "support") techScore += 5;
+          else if (h.controlStatus === "breakdown") techScore -= 15;
 
-          let newsScoreNorm = Math.max(15, Math.min(100, 50 + newsScore * 0.5));
-          let newsTag = newsScore > 15 ? '新聞偏多' : newsScore < -15 ? '新聞偏空' : '消息中性';
-          if (newsScore > 20 && safePctB > 0.85) {
-            newsScoreNorm = 35;
-            newsTag = '利多出盡警戒';
-          }
+          // 2. 籌碼面分數
+          let chipScore = 50;
+          if (h.instNet > 500) chipScore += 25;
+          else if (h.instNet > 0) chipScore += 10;
+          else if (h.instNet < -500) chipScore -= 25;
+          else if (h.instNet < 0) chipScore -= 10;
 
-          const score = (fundScore * wFund + chipScore * wChip + techScore * wTech + newsScoreNorm * wNews) / wSum;
+          // 3. 消息面分數 (防利多出盡)
+          let newsAdj = 50 + (h.newsScore * 0.3);
+          if (h.newsScore > 30 && h.bollingerPctB > 0.85) newsAdj -= 20;
 
-          const stopPct = h.type === 'stock' ? 0.9 : 0.94;
-          const hitTrailingStop = marketVal > 0 && safePrice <= peakPrice * stopPct && safePctB < 0.5;
+          const totalScore = Math.max(0, Math.min(100, Math.round(techScore * 0.45 + chipScore * 0.35 + newsAdj * 0.2)));
 
-          let trimAmount = 0;
-          let trimShares = 0;
-          let trimPctOfPosition = 0;
-          let actionType = 'hold';
-          let actionLabel = '觀望・續抱';
-          let desiredBuyAmount = 0;
+          // 移動停利檢查 (個股回落10%, ETF回落6%)
+          const drawdownLimit = isEtf ? 0.06 : 0.10;
+          const trailingStopHit = h.peakPrice > 0 && h.price < h.peakPrice * (1 - drawdownLimit);
 
-          const shouldTrimSell =
-            marketVal > 0 &&
-            (hitTrailingStop ||
-              safePctB >= 0.92 ||
-              rsi14 >= 82 ||
-              (safePctB >= 0.85 && volRatio < 0.7));
-
-          if (shouldTrimSell) {
-            trimPctOfPosition = hitTrailingStop ? 30 : safePctB >= 0.95 ? 25 : 15;
-            trimAmount = Math.min(marketVal, (marketVal * trimPctOfPosition) / 100);
-            trimShares = safePrice > 0 ? Math.floor(trimAmount / safePrice) : 0;
-            trimAmount = trimShares * safePrice;
-            if (trimShares > 0) {
-              actionType = 'trim';
-              actionLabel = hitTrailingStop
-                ? `觸發移動停利・建議減碼 ${trimPctOfPosition}%`
-                : `高檔過熱/背離・建議減碼 ${trimPctOfPosition}%`;
-            }
-          } else if (score < minScore || rsi14 >= 78) {
-            actionType = 'hold';
-            actionLabel = rsi14 >= 78 ? 'RSI 過熱・暫停買進' : '綜合評分未達門檻・觀望';
-          } else {
-            const strengthFactor = Math.max(0.4, Math.min(1.6, (score / 70) * (1 + safetyMarginPct / 120)));
-            let baseAllocationPct = Math.max(2, Math.min(20, strengthFactor * 8));
-            if (isBearMarket) baseAllocationPct *= 0.5;
-            desiredBuyAmount = (baseAllocationPct / 100) * totalAssets;
-            actionType = 'buy';
-            actionLabel = isBearMarket ? '大盤破季線・減半買進' : '多維度共振・建議買進';
+          let action = "觀望持有";
+          let actionType = "hold";
+          if (trailingStopHit || (h.controlStatus === "breakdown" && h.instNet < 0)) {
+            action = "觸發風控・建議減碼";
+            actionType = "sell";
+          } else if (totalScore >= 60 && currentPct < h.targetPct && singleOrderCap > 0) {
+            action = "多維度共振・建議買進";
+            actionType = "buy";
+          } else if (h.bollingerPctB >= 0.92 || h.rsi14 >= 82) {
+            action = "技術面過熱・建議調節";
+            actionType = "sell";
           }
 
           return {
             ...h,
-            price: safePrice,
-            shares: safeShares,
-            peakPrice,
-            bollingerPctB: safePctB,
-            rsi14,
-            volRatio,
-            instNet,
-            newsScore,
-            newsTag,
-            marketVal,
+            val,
             currentPct,
-            dayChangePct,
-            metricVal,
-            safetyMarginPct,
-            score,
-            fundScore,
-            chipScore,
-            techScore,
-            newsScoreNorm,
-            hitTrailingStop,
-            trimAmount,
-            trimShares,
-            trimPctOfPosition,
-            desiredBuyAmount,
-            actionType,
-            actionLabel
+            isEtf,
+            estPe,
+            marginOfSafety,
+            totalScore,
+            action,
+            actionType
           };
         });
+      }, [holdings, totalAssets, singleOrderCap]);
 
-        const totalTrimProceeds = firstPass.reduce((s, x) => s + x.trimAmount, 0);
-        const effectiveCashPool = idleCash + (includeTrimProceeds ? totalTrimProceeds : 0);
-
-        // 風險管理防呆：扣除戰略現金保留水位 + 套用單次最高動用上限
-        const reservedCash = totalAssets * (cashReservePct / 100);
-        const deployableCash = Math.max(0, effectiveCashPool - reservedCash);
-        const cappedCashPool = deployableCash * (maxDeployPct / 100);
-
-        const totalDesiredBuy = firstPass.reduce((s, x) => s + x.desiredBuyAmount, 0);
-        const buyScale = totalDesiredBuy > cappedCashPool && totalDesiredBuy > 0 ? cappedCashPool / totalDesiredBuy : 1;
-
-        const items = firstPass.map((x) => {
-          const buyAmount = x.desiredBuyAmount * buyScale;
-          const buyShares = x.price > 0 ? Math.floor(buyAmount / x.price) : 0;
-          const actualBuyAmount = buyShares * x.price;
-          const buyCashPct = effectiveCashPool > 0 ? (actualBuyAmount / effectiveCashPool) * 100 : 0;
-          return { ...x, buyAmount: actualBuyAmount, buyShares, buyCashPct };
-        });
-
-        const totalBuyAmount = items.reduce((s, x) => s + x.buyAmount, 0);
-        const totalBuyCashPct = effectiveCashPool > 0 ? (totalBuyAmount / effectiveCashPool) * 100 : 0;
-
-        return {
-          items,
-          totalMarketVal,
-          totalAssets,
-          totalTrimProceeds,
-          effectiveCashPool,
-          reservedCash,
-          cappedCashPool,
-          totalBuyAmount,
-          totalBuyCashPct
-        };
-      }, [holdings, idleCash, includeTrimProceeds, maxDeployPct, cashReservePct, weights, minScore, marketInfo]);
-
-      const editingItem = useMemo(
-        () => analyzed.items.find((i) => i.id === editingId) || null,
-        [analyzed.items, editingId]
-      );
-
-      const updateHoldingField = (id, field, value) => {
-        setHoldings((prev) => {
-          const next = prev.map((h) => (h.id === id ? { ...h, [field]: value } : h));
-          saveHoldingsToGas(sheetSourceUrl, next);
-          return next;
-        });
-      };
-
-      const handleSimulateExecute = (item) => {
-        if (item.actionType === 'buy' && item.buyShares > 0) {
-          const cost = item.buyShares * item.price;
-          setHoldings((prev) => {
-            const next = prev.map((h) => (h.id === item.id ? { ...h, shares: h.shares + item.buyShares } : h));
-            saveHoldingsToGas(sheetSourceUrl, next);
-            return next;
-          });
-          setIdleCash((c) => Math.max(0, c - cost));
-          setEditingId(null);
-          showToast(`已執行買進 ${item.ticker} ${formatLotsAndShares(item.buyShares)}`);
-        } else if (item.actionType === 'trim' && item.trimShares > 0) {
-          const proceeds = item.trimShares * item.price;
-          setHoldings((prev) => {
-            const next = prev.map((h) =>
-              h.id === item.id ? { ...h, shares: Math.max(0, h.shares - item.trimShares) } : h
-            );
-            saveHoldingsToGas(sheetSourceUrl, next);
-            return next;
-          });
-          setIdleCash((c) => c + proceeds);
-          setEditingId(null);
-          showToast(`已執行減碼 ${item.ticker} ${formatLotsAndShares(item.trimShares)}，回收現金`);
-        }
-      };
-
-      const handleAddAsset = (codeOverride = null) => {
-        const rawCode = normalizeTicker(codeOverride ?? newCode);
-        if (!rawCode) return showToast('請輸入台股或 ETF 代號');
-        if (holdings.some((h) => h.ticker === rawCode)) return showToast(`${rawCode} 已在庫存清單中`);
-
-        const preset = PRESET_DB[rawCode];
-        const newEntry = {
-          id: `h-${rawCode}-${Date.now()}`,
-          ticker: rawCode,
-          name: preset?.name || `台股 ${rawCode}`,
-          type: rawCode.startsWith('00') ? 'etf' : 'stock',
-          price: preset?.price ?? 100,
-          prevClose: preset?.prevClose ?? 100,
-          peakPrice: preset?.price ?? 100,
-          estEpsOrDiv: preset?.estEpsOrDiv ?? (rawCode.startsWith('00') ? 5 : 6),
-          fairPeOrYield: preset?.fairPeOrYield ?? (rawCode.startsWith('00') ? 5 : 16),
-          fcfScore: preset?.fcfScore ?? 4,
-          yoyGrowth: preset?.yoyGrowth ?? 15,
-          bollingerPctB: preset?.bollingerPctB ?? 0.4,
-          rsi14: 50,
-          volRatio: 1.0,
-          instNet: 0,
-          newsScore: 0,
-          newsTitle: '',
-          shares: Number(newShares) || 0,
-          targetPct: Number(newTargetPct) || 10
-        };
-
-        const nextList = [...holdings, newEntry];
-        setHoldings(nextList);
-        setNewCode('');
+      const handleAddStock = () => {
+        const code = normalizeCode(newCode);
+        if (!code) return;
+        const updated = [
+          ...holdings,
+          {
+            code,
+            name: code,
+            shares: Number(newShares) || 0,
+            targetPct: Number(newTarget) || 0,
+            eps: Number(newEps) || 0,
+            fairPe: 20,
+            price: 0,
+            prevClose: 0,
+            rsi14: 50,
+            bollingerPctB: 0.5,
+            volRatio: 1,
+            instNet: 0,
+            newsScore: 0,
+            controlPrice: 0,
+            controlStatus: "support",
+            peakPrice: 0
+          }
+        ];
+        setHoldings(updated);
+        saveToCloud(updated);
         setShowAddModal(false);
-        showToast(`已加入 ${newEntry.ticker}，正在同步至試算表與抓取全維度數據...`);
-        saveHoldingsToGas(sheetSourceUrl, nextList).then(() => {
-          setTimeout(() => triggerPriceTick(false), 300);
-        });
+        setNewCode("");
+        setNewEps("");
+        setTimeout(syncFromCloud, 800);
       };
 
-      const handleCopyOrderSummary = () => {
-        const buys = analyzed.items.filter((i) => i.actionType === 'buy' && i.buyShares > 0);
-        const trims = analyzed.items.filter((i) => i.actionType === 'trim' && i.trimShares > 0);
-        const lines = ['【台股客觀量化下單清單】'];
-        lines.push(`大盤位階：${marketInfo?.status === 'bull' ? '多頭排列' : marketInfo?.status === 'bear' ? '破季線風控(減半)' : '中性整理'}`);
-        lines.push(`本次安全動用上限：TWD ${Math.round(analyzed.cappedCashPool).toLocaleString()} (已保留 ${cashReservePct}% 戰略現金)`);
-        if (buys.length) {
-          lines.push('--- 建議買進 ---');
-          buys.forEach((b) =>
-            lines.push(`• ${b.ticker} ${b.name}：${formatLotsAndShares(b.buyShares)} (約 $${Math.round(b.buyAmount).toLocaleString()})`)
-          );
-        }
-        if (trims.length) {
-          lines.push('--- 建議減碼 / 停利 ---');
-          trims.forEach((t) =>
-            lines.push(`• ${t.ticker} ${t.name}：${formatLotsAndShares(t.trimShares)} (回收約 $${Math.round(t.trimAmount).toLocaleString()})`)
-          );
-        }
-        if (!buys.length && !trims.length) lines.push('目前無須加碼或減碼之標的');
-        navigator.clipboard?.writeText(lines.join('\n')).catch(() => {});
-        setCopiedOrders(true);
-        showToast('已複製下單清單');
-        setTimeout(() => setCopiedOrders(false), 2000);
+      const handleDelete = (code) => {
+        const updated = holdings.filter(h => h.code !== code);
+        setHoldings(updated);
+        saveToCloud(updated);
       };
 
-      const buyList = useMemo(() => analyzed.items.filter((i) => i.actionType === 'buy' && i.buyShares > 0), [analyzed.items]);
-      const trimList = useMemo(() => analyzed.items.filter((i) => i.actionType === 'trim' && i.trimShares > 0), [analyzed.items]);
+      // 精簡關鍵數值顯示（若尚未從 GAS 帶入則顯示 -- 方便確認版面已更新）
+      const controlKeyValue = (status, price) => {
+        if (!price) {
+          return <span className="text-[11px] text-slate-500">控價 --</span>;
+        }
+        const colorClass =
+          status === "breakout" ? "text-emerald-400" :
+          status === "breakdown" ? "text-rose-400" : "text-slate-400";
+        return (
+          <span className={`text-[11px] font-medium ${colorClass}`}>
+            控價 ${price}
+          </span>
+        );
+      };
 
       return (
-        <div className="min-h-screen bg-slate-50 dark:bg-iosBg text-slate-900 dark:text-slate-100 max-w-md mx-auto relative transition-colors duration-200">
-          <header className="sticky top-0 z-20 bg-white/90 dark:bg-iosBg/90 backdrop-blur-md border-b border-slate-200 dark:border-iosLine safe-top px-4 pb-3 flex items-center justify-between">
+        <div className="min-h-screen bg-[#0b1120] text-slate-100 pb-24">
+          {/* Header */}
+          <div className="sticky top-0 z-20 bg-[#0b1120]/90 backdrop-blur border-b border-slate-800 px-4 py-3 flex items-center justify-between">
             <div>
-              <div className="flex items-center gap-2">
-                <span className={`w-2 h-2 rounded-full ${marketOpen ? 'bg-emerald-400 animate-pulse' : 'bg-amber-400'}`}></span>
-                <h1 className="text-base font-bold tracking-tight">台股量化庫存決策</h1>
-                <span className={`text-[10px] px-1.5 py-0.5 rounded font-bold ${
-                  marketInfo?.status === 'bull'
-                    ? 'bg-rose-500/20 text-rose-400'
-                    : marketInfo?.status === 'bear'
-                    ? 'bg-emerald-500/20 text-emerald-400'
-                    : 'bg-slate-700/60 text-slate-300'
-                }`}>
-                  {marketInfo?.status === 'bull' ? '大盤多頭' : marketInfo?.status === 'bear' ? '破季線減半' : '大盤中性'}
+              <div className="flex items-center gap-1.5 flex-wrap">
+                <span className={`w-2 h-2 rounded-full ${isMarketOpen() ? "bg-emerald-400 animate-pulse" : "bg-amber-400"}`}></span>
+                <h1 className="font-bold text-base">台股量化庫存決策</h1>
+                <span className="text-[10px] px-1.5 py-0.5 rounded bg-sky-900/60 text-sky-300 border border-sky-700/50 font-mono">
+                  {APP_VERSION}
+                </span>
+                <span className={`text-[10px] px-1.5 py-0.5 rounded ${marketAbove60 ? "bg-slate-800 text-emerald-400" : "bg-rose-900/50 text-rose-300"}`}>
+                  {marketAbove60 ? "大盤季線上" : "大盤破季線(減半)"}
                 </span>
               </div>
-              <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
-                {trackInterval > 0
-                  ? (marketOpen ? `自動同步 ${trackInterval}s (${countdown}s)` : '已收盤・暫停自動同步')
-                  : '手動模式'}
-                {lastUpdatedTime ? `・${lastUpdatedTime}` : ''}
+              <p className="text-[11px] text-slate-400 mt-0.5">
+                {isMarketOpen() ? "盤中自動同步中" : "已收盤・暫停自動同步"} {lastSync && `・${lastSync}`}
               </p>
             </div>
             <button
-              type="button"
-              disabled={isRefreshing}
-              onClick={() => triggerPriceTick(true)}
-              className="min-h-[44px] px-3.5 rounded-xl bg-slate-200/80 dark:bg-iosElevated active:scale-95 disabled:opacity-60 text-xs font-semibold text-sky-600 dark:text-sky-300 border border-slate-300 dark:border-iosLine transition"
+              onClick={syncFromCloud}
+              disabled={syncing}
+              className="px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs font-medium text-sky-300 border border-slate-700 shrink-0"
             >
-              {isRefreshing ? '同步中...' : '刷新報價'}
+              {syncing ? "同步中..." : "刷新報價"}
             </button>
-          </header>
+          </div>
 
-          {toast && (
-            <div className="fixed top-20 left-1/2 -translate-x-1/2 z-50 px-4 py-2.5 rounded-2xl bg-slate-800/95 text-white text-xs font-semibold border border-slate-600/60 shadow-2xl whitespace-nowrap">
-              {toast}
+          {/* Tab 1: 庫存與買賣 */}
+          {tab === "holdings" && (
+            <div className="p-4 space-y-4">
+              {/* Cash & Risk Card */}
+              <div className="bg-slate-900/90 border border-amber-500/30 rounded-2xl p-4">
+                <div className="flex items-center justify-between">
+                  <div className="text-sm font-semibold text-amber-300">
+                    閒置現金 ${cash.toLocaleString()}
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <span className="text-xs text-sky-300">單次上限 ${singleOrderCap.toLocaleString()}</span>
+                    <button
+                      onClick={() => setShowCashEdit(!showCashEdit)}
+                      className="text-xs px-2 py-1 rounded-lg bg-amber-500/20 text-amber-300"
+                    >
+                      調整
+                    </button>
+                  </div>
+                </div>
+                {showCashEdit && (
+                  <div className="mt-3 pt-3 border-t border-slate-800 flex items-center gap-2">
+                    <input
+                      type="number"
+                      value={cash}
+                      onChange={e => setCash(Number(e.target.value) || 0)}
+                      className="flex-1 bg-slate-950 border border-slate-700 rounded-lg px-3 py-1.5 text-sm"
+                    />
+                    <button onClick={() => setShowCashEdit(false)} className="px-3 py-1.5 bg-sky-600 rounded-lg text-xs font-semibold">確定</button>
+                  </div>
+                )}
+                <div className="mt-2 flex items-center justify-between text-[11px] text-slate-400">
+                  <span>🛡️ 戰略保留 {reservePct}% (${reserveAmount.toLocaleString()})</span>
+                  <span>每次最多動用 {maxDeployPct}%</span>
+                </div>
+              </div>
+
+              {/* Assets Summary */}
+              <div className="grid grid-cols-2 gap-3">
+                <div className="bg-slate-900 border border-slate-800 rounded-2xl p-3.5">
+                  <div className="text-xs text-slate-400">庫存市值</div>
+                  <div className="text-lg font-bold mt-1">${Math.round(totalStockValue).toLocaleString()}</div>
+                </div>
+                <div className="bg-slate-900 border border-slate-800 rounded-2xl p-3.5">
+                  <div className="text-xs text-slate-400">總資產規模</div>
+                  <div className="text-lg font-bold mt-1">${Math.round(totalAssets).toLocaleString()}</div>
+                </div>
+              </div>
+
+              {/* Holdings List Header */}
+              <div className="flex items-center justify-between pt-1">
+                <h2 className="text-sm font-semibold text-slate-300">追蹤標的 ({analyzedHoldings.length})</h2>
+                <button
+                  onClick={() => setShowAddModal(true)}
+                  className="px-3 py-1.5 rounded-xl bg-sky-600 hover:bg-sky-500 text-xs font-semibold"
+                >
+                  + 新增
+                </button>
+              </div>
+
+              {/* Stock Cards */}
+              <div className="space-y-3">
+                {analyzedHoldings.map(h => {
+                  const diff = h.price - h.prevClose;
+                  const diffPct = h.prevClose > 0 ? (diff / h.prevClose) * 100 : 0;
+                  const isUp = diff >= 0;
+                  const lots = Math.floor(h.shares / 1000);
+                  const odd = h.shares % 1000;
+                  const bb = getBollingerDesc(h.bollingerPctB);
+                  const bbPct = Math.max(0, Math.min(100, Math.round(h.bollingerPctB * 100)));
+
+                  return (
+                    <div key={h.code} className="bg-slate-900 border border-slate-800 rounded-2xl p-4 space-y-3">
+                      <div className="flex justify-between items-start">
+                        <div>
+                          <div className="flex items-center gap-2">
+                            <span className="font-bold text-base">{h.code} {h.name}</span>
+                            <span className="text-[10px] px-1.5 py-0.5 rounded bg-slate-800 text-slate-300">
+                              {h.isEtf ? "ETF" : "個股"}
+                            </span>
+                          </div>
+                          <div className="text-xs text-slate-400 mt-1">
+                            {lots > 0 ? `${lots} 張` : ""}{lots > 0 && odd > 0 ? " + " : ""}{odd > 0 ? `${odd} 股` : (lots === 0 ? "0 股" : "")} ・ 目前 {h.currentPct.toFixed(1)}% / 目標 {h.targetPct}%
+                          </div>
+                        </div>
+                        <div className="text-right">
+                          <div className="text-lg font-bold text-emerald-300">${h.price}</div>
+                          <div className={`text-xs ${isUp ? "text-rose-400" : "text-emerald-400"}`}>
+                            {isUp ? "▲" : "▼"} {diff.toFixed(2)} ({diffPct.toFixed(2)}%)
+                          </div>
+                        </div>
+                      </div>
+
+                      {/* 原版完整估值指標：綜合評分、預估本益比、安全邊際 */}
+                      <div className="grid grid-cols-3 gap-2">
+                        <div className="bg-slate-950/80 border border-slate-800/80 rounded-xl p-2.5 text-center">
+                          <div className="text-[11px] text-slate-400">綜合評分</div>
+                          <div className="text-sm font-bold text-sky-400 mt-0.5">{h.totalScore} 分</div>
+                        </div>
+                        <div className="bg-slate-950/80 border border-slate-800/80 rounded-xl p-2.5 text-center">
+                          <div className="text-[11px] text-slate-400">{h.isEtf ? "追蹤屬性" : "預估本益比"}</div>
+                          <div className="text-sm font-bold text-slate-200 mt-0.5">
+                            {h.isEtf ? "指數/主動" : (h.estPe > 0 ? `${h.estPe.toFixed(1)}x` : "未設定")}
+                          </div>
+                        </div>
+                        <div className="bg-slate-950/80 border border-slate-800/80 rounded-xl p-2.5 text-center">
+                          <div className="text-[11px] text-slate-400">安全邊際</div>
+                          <div className={`text-sm font-bold mt-0.5 ${h.marginOfSafety >= 0 ? "text-emerald-400" : "text-amber-400"}`}>
+                            {h.marginOfSafety}%
+                          </div>
+                        </div>
+                      </div>
+
+                      {/* 進階客觀數據：法人籌碼、RSI、新聞情緒 */}
+                      <div className="grid grid-cols-3 gap-2 bg-slate-950/50 rounded-xl p-2 text-center">
+                        <div>
+                          <div className="text-[10px] text-slate-400">法人籌碼</div>
+                          <div className={`text-xs font-bold ${h.instNet >= 0 ? "text-rose-400" : "text-emerald-400"}`}>
+                            {h.instNet > 0 ? `+${h.instNet}` : h.instNet} 張
+                          </div>
+                        </div>
+                        <div>
+                          <div className="text-[10px] text-slate-400">RSI(14)</div>
+                          <div className="text-xs font-bold text-slate-200">{h.rsi14}</div>
+                        </div>
+                        <div>
+                          <div className="text-[10px] text-slate-400">新聞情緒</div>
+                          <div className={`text-xs font-bold ${h.newsScore >= 0 ? "text-amber-300" : "text-slate-400"}`}>
+                            {h.newsScore > 0 ? `+${h.newsScore}` : h.newsScore}
+                          </div>
+                        </div>
+                      </div>
+
+                      {/* 布林 %B 進度條 */}
+                      <div className="space-y-1.5">
+                        <div className="flex justify-between items-center text-[11px]">
+                          <span className="text-slate-400">布林 %B・{bb.label}</span>
+                          <span className={`font-semibold ${bb.text}`}>{bb.short} %B {bbPct}%</span>
+                        </div>
+                        <div className="w-full h-2 bg-slate-800 rounded-full overflow-hidden">
+                          <div className={`h-full ${bb.color} rounded-full transition-all duration-300`} style={{ width: `${bbPct}%` }}></div>
+                        </div>
+                      </div>
+
+                      {/* Action & 精簡控價數值 */}
+                      <div className="flex items-center justify-between pt-1 border-t border-slate-800/70">
+                        <span className={`text-xs font-medium ${
+                          h.actionType === "buy" ? "text-emerald-400" : h.actionType === "sell" ? "text-rose-400" : "text-slate-400"
+                        }`}>
+                          {h.action}
+                        </span>
+                        <div>
+                          {controlKeyValue(h.controlStatus, h.controlPrice)}
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
             </div>
           )}
 
-          <main className="px-4 pt-3 safe-bottom-content space-y-4">
-            {activeTab === 'portfolio' && (
-              <>
-                <section className="rounded-2xl bg-gradient-to-br from-slate-900 via-blue-950/70 to-emerald-950/60 border border-amber-400/50 p-3.5 shadow-lg">
-                  <div onClick={() => setCashExpanded((v) => !v)} className="flex items-center justify-between cursor-pointer select-none min-h-[36px]">
-                    <div className="flex items-center gap-2">
-                      <span className="text-xs font-bold tracking-wide text-amber-300">閒置現金</span>
-                      <span className="font-mono font-extrabold text-base text-white">${Math.round(idleCash).toLocaleString()}</span>
+          {/* Tab 2: 下單清單 */}
+          {tab === "orders" && (
+            <div className="p-4 space-y-3">
+              <h2 className="text-base font-bold mb-2">今日量化下單建議</h2>
+              {analyzedHoldings.filter(h => h.actionType !== "hold").length === 0 ? (
+                <div className="bg-slate-900 border border-slate-800 rounded-2xl p-6 text-center text-sm text-slate-400">
+                  目前無觸發買進或減碼訊號之標的，建議維持現有部位觀望。
+                </div>
+              ) : (
+                analyzedHoldings.filter(h => h.actionType !== "hold").map(h => (
+                  <div key={h.code} className="bg-slate-900 border border-slate-800 rounded-2xl p-4 flex justify-between items-center">
+                    <div>
+                      <div className="font-bold">{h.code} {h.name}</div>
+                      <div className="text-xs text-slate-400 mt-1">{h.action}</div>
                     </div>
-                    <div className="flex items-center gap-2">
-                      <span className="text-[11px] font-mono text-emerald-300">單次上限 ${Math.round(analyzed.cappedCashPool).toLocaleString()}</span>
-                      <span className="px-2 py-0.5 rounded-lg bg-slate-800/90 text-[11px] text-amber-300 font-bold border border-amber-400/30">
-                        {cashExpanded ? '收合 ▲' : '調整 ▼'}
+                    <div className="text-right">
+                      <span className={`px-3 py-1 rounded-xl text-xs font-bold ${
+                        h.actionType === "buy" ? "bg-emerald-500/20 text-emerald-300" : "bg-rose-500/20 text-rose-300"
+                      }`}>
+                        {h.actionType === "buy" ? `上限 $${singleOrderCap.toLocaleString()}` : "建議分批減碼"}
                       </span>
                     </div>
                   </div>
-                  <div className="text-[10px] text-slate-300 mt-1 flex items-center justify-between">
-                    <span>🛡️ 戰略保留 {cashReservePct}% (${Math.round(analyzed.reservedCash).toLocaleString()})</span>
-                    <span>每次最多動用 {maxDeployPct}%</span>
-                  </div>
-                  {cashExpanded && (
-                    <div className="space-y-3 mt-3 pt-3 border-t border-white/10">
-                      <div className="relative">
-                        <span className="absolute left-3.5 top-1/2 -translate-y-1/2 font-mono font-bold text-amber-300 text-base">NT$</span>
-                        <input
-                          type="number"
-                          min="0"
-                          step="10000"
-                          value={idleCash}
-                          onChange={(e) => setIdleCash(Math.max(0, Number(e.target.value)))}
-                          className="w-full min-h-[48px] pl-12 pr-3 rounded-2xl bg-slate-950/85 border border-amber-400/50 font-mono font-extrabold text-xl text-white"
-                        />
-                      </div>
-                      <div className="grid grid-cols-4 gap-2">
-                        {[{ label: '+10萬', val: 100000 }, { label: '+50萬', val: 500000 }, { label: '+100萬', val: 1000000 }].map((b) => (
-                          <button key={b.label} type="button" onClick={() => setIdleCash((c) => c + b.val)} className="min-h-[44px] rounded-xl bg-emerald-500/20 border border-emerald-400/35 text-emerald-200 font-mono text-xs font-bold">
-                            {b.label}
-                          </button>
-                        ))}
-                        <button type="button" onClick={() => setIdleCash(0)} className="min-h-[44px] rounded-xl bg-rose-500/20 border border-rose-400/35 text-rose-200 font-mono text-xs font-bold">
-                          歸零
-                        </button>
-                      </div>
-                    </div>
-                  )}
-                </section>
+                ))
+              )}
+            </div>
+          )}
 
-                <section className="grid grid-cols-2 gap-2.5">
-                  <div className="rounded-2xl bg-white dark:bg-iosCard border border-slate-200 dark:border-iosLine p-3">
-                    <div className="text-[11px] text-slate-500 dark:text-slate-400">庫存市值</div>
-                    <div className="font-mono font-bold text-base text-slate-900 dark:text-white mt-0.5">${Math.round(analyzed.totalMarketVal).toLocaleString()}</div>
-                  </div>
-                  <div className="rounded-2xl bg-white dark:bg-iosCard border border-slate-200 dark:border-iosLine p-3">
-                    <div className="text-[11px] text-slate-500 dark:text-slate-400">總資產規模</div>
-                    <div className="font-mono font-bold text-base text-sky-600 dark:text-sky-300 mt-0.5">${Math.round(analyzed.totalAssets).toLocaleString()}</div>
-                  </div>
-                </section>
-
-                <div className="flex items-center justify-between gap-2 pb-1">
-                  <span className="text-xs font-bold text-slate-500 dark:text-slate-400">追蹤標的 ({analyzed.items.length})</span>
-                  <button
-                    type="button"
-                    onClick={() => setShowAddModal(true)}
-                    className="min-h-[40px] px-4 rounded-xl bg-blue-600 active:bg-blue-500 text-xs font-bold text-white shadow-sm transition"
-                  >
-                    + 新增
-                  </button>
+          {/* Tab 3: 追蹤與權重 */}
+          {tab === "settings" && (
+            <div className="p-4 space-y-4">
+              <div className="bg-slate-900 border border-slate-800 rounded-2xl p-4 space-y-3">
+                <h3 className="font-bold text-sm text-sky-300">資金風控與防呆設定</h3>
+                <div>
+                  <label className="text-xs text-slate-400 block mb-1">戰略現金保留水位 ({reservePct}%)</label>
+                  <input type="range" min="0" max="30" step="5" value={reservePct} onChange={e => setReservePct(Number(e.target.value))} className="w-full" />
                 </div>
-
-                <section className="space-y-3">
-                  {analyzed.items.map((item) => {
-                    const flashCls = flashMap[item.id] === 'up' ? 'animate-flash-up' : flashMap[item.id] === 'down' ? 'animate-flash-down' : '';
-                    const baseRef = item.prevClose || item.price;
-                    const priceDiff = item.price - baseRef;
-                    const isUp = priceDiff > 0.0001;
-                    const isDown = priceDiff < -0.0001;
-                    const pctBPercent = Math.max(0, Math.min(100, item.bollingerPctB * 100));
-
-                    return (
-                      <div
-                        key={item.id}
-                        onClick={() => setEditingId(item.id)}
-                        className={`rounded-2xl bg-white dark:bg-iosCard border border-slate-200 dark:border-iosLine p-4 shadow-sm active:scale-[0.99] transition cursor-pointer ${flashCls}`}
-                      >
-                        <div className="flex items-start justify-between gap-2">
-                          <div>
-                            <div className="flex items-center gap-2">
-                              <span className="font-mono font-extrabold text-lg text-slate-900 dark:text-white">{item.ticker}</span>
-                              <span className="text-sm font-bold text-slate-700 dark:text-slate-200">{item.name}</span>
-                              <span className="text-[10px] px-2 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-700 font-semibold">
-                                {item.type === 'stock' ? '個股' : 'ETF'}
-                              </span>
-                            </div>
-                            <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
-                              {formatLotsAndShares(item.shares)} ・ 目前 {item.currentPct.toFixed(1)}% / 目標 {item.targetPct}%
-                            </div>
-                          </div>
-
-                          <div className="text-right">
-                            <div className={`font-mono font-extrabold text-lg ${isUp ? 'text-rose-500 dark:text-rose-400' : isDown ? 'text-emerald-600 dark:text-emerald-400' : 'text-slate-900 dark:text-white'}`}>
-                              ${item.price}
-                            </div>
-                            <div className={`font-mono text-[11px] font-semibold ${isUp ? 'text-rose-500 dark:text-rose-400' : isDown ? 'text-emerald-600 dark:text-emerald-400' : 'text-slate-400'}`}>
-                              {isUp ? `▲ +${Number(priceDiff.toFixed(2))} (+${item.dayChangePct.toFixed(2)}%)` : isDown ? `▼ ${Number(priceDiff.toFixed(2))} (${item.dayChangePct.toFixed(2)}%)` : `0 (0.00%)`}
-                            </div>
-                          </div>
-                        </div>
-
-                        <div className="grid grid-cols-4 gap-1.5 mt-3 pt-3 border-t border-slate-100 dark:border-iosLine text-center">
-                          <div className="bg-slate-50 dark:bg-slate-900/70 rounded-xl py-1.5 px-1">
-                            <div className="text-[10px] text-slate-500 dark:text-slate-400">客觀總分</div>
-                            <div className="font-mono font-bold text-xs text-sky-600 dark:text-sky-300">{item.score.toFixed(0)}分</div>
-                          </div>
-                          <div className="bg-slate-50 dark:bg-slate-900/70 rounded-xl py-1.5 px-1">
-                            <div className="text-[10px] text-slate-500 dark:text-slate-400">法人籌碼</div>
-                            <div className={`font-mono font-bold text-xs ${item.instNet > 0 ? 'text-rose-500 dark:text-rose-400' : item.instNet < 0 ? 'text-emerald-600 dark:text-emerald-400' : 'text-slate-400'}`}>
-                              {item.instNet > 0 ? `+${item.instNet}張` : item.instNet < 0 ? `${item.instNet}張` : '0'}
-                            </div>
-                          </div>
-                          <div className="bg-slate-50 dark:bg-slate-900/70 rounded-xl py-1.5 px-1">
-                            <div className="text-[10px] text-slate-500 dark:text-slate-400">RSI(14)</div>
-                            <div className={`font-mono font-bold text-xs ${item.rsi14 <= 30 ? 'text-emerald-500' : item.rsi14 >= 75 ? 'text-rose-500' : 'text-slate-700 dark:text-slate-200'}`}>
-                              {item.rsi14}
-                            </div>
-                          </div>
-                          <div className="bg-slate-50 dark:bg-slate-900/70 rounded-xl py-1.5 px-1">
-                            <div className="text-[10px] text-slate-500 dark:text-slate-400">新聞情緒</div>
-                            <div className={`font-mono font-bold text-xs ${item.newsScore > 15 ? 'text-rose-500 dark:text-rose-400' : item.newsScore < -15 ? 'text-emerald-600 dark:text-emerald-400' : 'text-slate-400'}`}>
-                              {item.newsScore > 0 ? `+${item.newsScore}` : item.newsScore}
-                            </div>
-                          </div>
-                        </div>
-
-                        <div className="mt-2.5 flex items-center justify-between text-[11px]">
-                          <span className="text-slate-500 dark:text-slate-400 truncate max-w-[65%]">
-                            {item.actionLabel}
-                          </span>
-                          <span className="font-mono font-semibold text-indigo-500 dark:text-indigo-300">
-                            %B {Math.round(pctBPercent)}%・量比 {item.volRatio}x
-                          </span>
-                        </div>
-                      </div>
-                    );
-                  })}
-
-                  {analyzed.items.length === 0 && (
-                    <div className="rounded-2xl bg-white dark:bg-iosCard border border-slate-200 dark:border-iosLine p-8 text-center text-xs text-slate-500 dark:text-slate-400">
-                      尚未加入股票或 ETF，請點擊上方「+ 新增」加入標的
-                    </div>
-                  )}
-                </section>
-              </>
-            )}
-
-            {activeTab === 'orders' && (
-              <div className="space-y-4">
-                <div className="flex items-center justify-between">
-                  <div>
-                    <h2 className="text-base font-bold text-slate-900 dark:text-white">今日客觀下單清單</h2>
-                    <p className="text-xs text-slate-500 dark:text-slate-400">
-                      單次安全上限 ${Math.round(analyzed.cappedCashPool).toLocaleString()} (保留 {cashReservePct}% 現金)
-                    </p>
-                  </div>
-                  <button type="button" onClick={handleCopyOrderSummary} className="min-h-[44px] px-4 rounded-xl bg-blue-600 active:bg-blue-500 text-xs font-bold text-white">
-                    {copiedOrders ? '✓ 已複製' : '一鍵複製清單'}
-                  </button>
+                <div>
+                  <label className="text-xs text-slate-400 block mb-1">單次最高動用上限 ({maxDeployPct}%)</label>
+                  <input type="range" min="20" max="100" step="10" value={maxDeployPct} onChange={e => setMaxDeployPct(Number(e.target.value))} className="w-full" />
                 </div>
-
-                <section className="rounded-2xl bg-white dark:bg-iosCard border border-emerald-500/30 p-4 space-y-3">
-                  <div className="flex items-center justify-between">
-                    <h3 className="text-sm font-bold text-emerald-600 dark:text-emerald-300">建議買進清單</h3>
-                    <span className="text-xs font-mono text-emerald-600 dark:text-emerald-400">合計 ${Math.round(analyzed.totalBuyAmount).toLocaleString()}</span>
-                  </div>
-                  {buyList.length > 0 ? (
-                    <div className="space-y-2.5">
-                      {buyList.map((b) => (
-                        <div key={b.id} className="p-3 rounded-xl bg-slate-50 dark:bg-slate-900/90 border border-slate-200 dark:border-iosLine flex items-center justify-between gap-2">
-                          <div>
-                            <div className="font-mono font-bold text-sm text-slate-900 dark:text-white">{b.ticker} {b.name}</div>
-                            <div className="text-xs text-slate-500 dark:text-slate-400 font-mono mt-0.5">
-                              總分 {b.score.toFixed(0)} ・ 法人 {b.instNet}張 ・ RSI {b.rsi14}
-                            </div>
-                          </div>
-                          <div className="text-right">
-                            <div className="font-mono font-extrabold text-sm text-emerald-600 dark:text-emerald-300">{formatLotsAndShares(b.buyShares)}</div>
-                            <div className="font-mono text-xs text-slate-600 dark:text-slate-300">約 ${Math.round(b.buyAmount).toLocaleString()}</div>
-                          </div>
-                        </div>
-                      ))}
-                    </div>
-                  ) : (
-                    <div className="text-xs text-slate-400 py-4 text-center">目前沒有建議買進的標的</div>
-                  )}
-                </section>
-
-                <section className="rounded-2xl bg-white dark:bg-iosCard border border-rose-500/30 p-4 space-y-3">
-                  <div className="flex items-center justify-between">
-                    <h3 className="text-sm font-bold text-rose-600 dark:text-rose-300">建議減碼 / 移動停利清單</h3>
-                    <span className="text-xs font-mono text-rose-600 dark:text-rose-400">回收 ${Math.round(analyzed.totalTrimProceeds).toLocaleString()}</span>
-                  </div>
-                  {trimList.length > 0 ? (
-                    <div className="space-y-2.5">
-                      {trimList.map((t) => (
-                        <div key={t.id} className="p-3 rounded-xl bg-slate-50 dark:bg-slate-900/90 border border-slate-200 dark:border-iosLine flex items-center justify-between gap-2">
-                          <div>
-                            <div className="font-mono font-bold text-sm text-slate-900 dark:text-white">{t.ticker} {t.name}</div>
-                            <div className="text-xs text-slate-500 dark:text-slate-400 font-mono mt-0.5">
-                              {t.hitTrailingStop ? '觸發移動停利' : `過熱 %B ${t.bollingerPctB.toFixed(2)} / RSI ${t.rsi14}`}
-                            </div>
-                          </div>
-                          <div className="text-right">
-                            <div className="font-mono font-extrabold text-sm text-rose-600 dark:text-rose-300">{formatLotsAndShares(t.trimShares)}</div>
-                            <div className="font-mono text-xs text-slate-600 dark:text-slate-300">回收 ${Math.round(t.trimAmount).toLocaleString()}</div>
-                          </div>
-                        </div>
-                      ))}
-                    </div>
-                  ) : (
-                    <div className="text-xs text-slate-400 py-4 text-center">目前無須執行減碼或停利的標的</div>
-                  )}
-                </section>
               </div>
-            )}
 
-            {activeTab === 'settings' && (
-              <div className="space-y-4">
-                <section className="rounded-2xl bg-white dark:bg-iosCard border border-amber-500/30 p-4 space-y-4">
-                  <div className="flex items-center justify-between">
-                    <h2 className="text-sm font-bold text-amber-500 dark:text-amber-300">🛡️ 資金風控與防呆設定</h2>
-                    <span className="text-[11px] text-slate-400">避免單日打光現金</span>
-                  </div>
-                  <div>
-                    <div className="flex justify-between text-xs mb-1">
-                      <span className="text-slate-600 dark:text-slate-300">單次最高動用現金上限</span>
-                      <span className="font-mono font-bold text-emerald-500">{maxDeployPct}%</span>
-                    </div>
-                    <input
-                      type="range"
-                      min="10"
-                      max="100"
-                      step="5"
-                      value={maxDeployPct}
-                      onChange={(e) => setMaxDeployPct(Number(e.target.value))}
-                      className="w-full h-6 accent-emerald-500"
-                    />
-                  </div>
-                  <div>
-                    <div className="flex justify-between text-xs mb-1">
-                      <span className="text-slate-600 dark:text-slate-300">戰略保留現金水位 (佔總資產)</span>
-                      <span className="font-mono font-bold text-amber-400">{cashReservePct}%</span>
-                    </div>
-                    <input
-                      type="range"
-                      min="0"
-                      max="40"
-                      step="5"
-                      value={cashReservePct}
-                      onChange={(e) => setCashReservePct(Number(e.target.value))}
-                      className="w-full h-6 accent-amber-500"
-                    />
-                  </div>
-                </section>
-
-                <section className="rounded-2xl bg-white dark:bg-iosCard border border-slate-200 dark:border-iosLine p-4 space-y-4">
-                  <h2 className="text-sm font-bold text-slate-900 dark:text-white">四大客觀維度權重設定</h2>
-                  {[
-                    { key: 'fundamental', label: '基本面 (估值/FCF/成長)', color: 'accent-blue-500 text-sky-400' },
-                    { key: 'chip', label: '籌碼面 (三大法人買賣超)', color: 'accent-rose-500 text-rose-400' },
-                    { key: 'tech', label: '技術面 (布林/RSI/量價)', color: 'accent-emerald-500 text-emerald-400' },
-                    { key: 'news', label: '消息面 (近7日新聞情緒)', color: 'accent-amber-500 text-amber-400' }
-                  ].map((w) => (
-                    <div key={w.key}>
-                      <div className="flex justify-between text-xs mb-1">
-                        <span className="text-slate-600 dark:text-slate-300">{w.label}</span>
-                        <span className="font-mono font-bold">{weights[w.key]}%</span>
-                      </div>
-                      <input
-                        type="range"
-                        min="0"
-                        max="100"
-                        value={weights[w.key]}
-                        onChange={(e) => setWeights((prev) => ({ ...prev, [w.key]: Number(e.target.value) }))}
-                        className={`w-full h-6 ${w.color}`}
-                      />
-                    </div>
-                  ))}
-                  <div className="pt-2 border-t border-slate-200 dark:border-iosLine flex items-center justify-between">
-                    <span className="text-xs text-slate-600 dark:text-slate-300">最低買進綜合評分門檻</span>
-                    <input
-                      type="number"
-                      min="20"
-                      max="95"
-                      value={minScore}
-                      onChange={(e) => setMinScore(Number(e.target.value))}
-                      className="w-20 min-h-[40px] rounded-xl bg-slate-100 dark:bg-slate-900 border border-slate-300 dark:border-iosLine text-center font-mono font-bold text-sm"
-                    />
-                  </div>
-                </section>
-
-                <section className="rounded-2xl bg-white dark:bg-iosCard border border-slate-200 dark:border-iosLine p-4 space-y-3">
-                  <h2 className="text-sm font-bold text-slate-900 dark:text-white">外觀與自動同步頻率</h2>
-                  <div className="grid grid-cols-2 gap-2">
-                    <button type="button" onClick={() => setTheme('dark')} className={`min-h-[40px] rounded-xl text-xs font-bold border ${theme === 'dark' ? 'bg-blue-600 text-white border-blue-400' : 'bg-slate-100 dark:bg-slate-900 border-iosLine'}`}>🌙 深色</button>
-                    <button type="button" onClick={() => setTheme('light')} className={`min-h-[40px] rounded-xl text-xs font-bold border ${theme === 'light' ? 'bg-blue-600 text-white border-blue-400' : 'bg-slate-100 dark:bg-slate-900 border-iosLine'}`}>☀️ 白色</button>
-                  </div>
-                  <div className="grid grid-cols-4 gap-2">
-                    {[{ v: 0, l: '手動' }, { v: 15, l: '15秒' }, { v: 30, l: '30秒' }, { v: 60, l: '60秒' }].map((o) => (
-                      <button key={o.v} type="button" onClick={() => { setTrackInterval(o.v); setCountdown(o.v); }} className={`min-h-[40px] rounded-xl font-mono text-xs font-bold border ${trackInterval === o.v ? 'bg-blue-600 text-white border-blue-400' : 'bg-slate-100 dark:bg-slate-900 border-iosLine'}`}>{o.l}</button>
-                    ))}
-                  </div>
-                </section>
-
-                <section className="rounded-2xl bg-white dark:bg-iosCard border border-slate-200 dark:border-iosLine p-4 space-y-2 text-xs">
-                  <h2 className="text-sm font-bold text-slate-900 dark:text-white">Google Apps Script API 網址</h2>
-                  <input
-                    type="text"
-                    value={sheetSourceUrl}
-                    onChange={(e) => setSheetSourceUrl(e.target.value)}
-                    className="w-full min-h-[44px] px-3 rounded-xl bg-slate-100 dark:bg-slate-900 border border-slate-300 dark:border-iosLine font-mono text-xs"
-                  />
-                </section>
+              <div className="bg-slate-900 border border-slate-800 rounded-2xl p-4 space-y-2">
+                <h3 className="font-bold text-sm text-slate-300">Google Apps Script API 網址</h3>
+                <input
+                  type="text"
+                  value={gasUrl}
+                  onChange={e => setGasUrl(e.target.value)}
+                  className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-xs text-slate-300"
+                />
               </div>
-            )}
-          </main>
 
-          <nav className="fixed bottom-0 left-1/2 -translate-x-1/2 w-full max-w-md z-30 bg-white/95 dark:bg-slate-950/95 backdrop-blur-lg border-t border-slate-200 dark:border-iosLine safe-bottom-bar grid grid-cols-3">
-            {[
-              { id: 'portfolio', label: '庫存與買賣', icon: <IconWallet /> },
-              { id: 'orders', label: '下單清單', icon: <IconChecklist /> },
-              { id: 'settings', label: '追蹤與權重', icon: <IconSliders /> }
-            ].map((tab) => (
-              <button
-                key={tab.id}
-                type="button"
-                onClick={() => setActiveTab(tab.id)}
-                className={`min-h-[54px] flex flex-col items-center justify-center gap-1 text-[11px] font-semibold transition ${
-                  activeTab === tab.id ? 'text-blue-600 dark:text-sky-400' : 'text-slate-500 dark:text-slate-400'
-                }`}
-              >
-                {tab.icon}
-                <span>{tab.label}</span>
-              </button>
-            ))}
-          </nav>
-
-          {editingItem && (
-            <div className="fixed inset-0 z-40 bg-black/70 backdrop-blur-xs flex items-end justify-center" onClick={() => setEditingId(null)}>
-              <div className="w-full max-w-md bg-white dark:bg-iosCard border-t border-slate-200 dark:border-iosLine rounded-t-3xl p-5 max-h-[88vh] overflow-y-auto space-y-4 safe-bottom-bar" onClick={(e) => e.stopPropagation()}>
-                <div className="flex items-center justify-between">
-                  <div>
-                    <h3 className="text-base font-extrabold text-slate-900 dark:text-white">{editingItem.ticker} {editingItem.name}</h3>
-                    <p className="text-xs text-slate-500 dark:text-slate-400">{editingItem.newsTitle || '客觀數據由雲端自動抓取'}</p>
+              <div className="bg-slate-900 border border-slate-800 rounded-2xl p-4 space-y-2">
+                <h3 className="font-bold text-sm text-slate-300">管理追蹤標的</h3>
+                {holdings.map(h => (
+                  <div key={h.code} className="flex items-center justify-between py-2 border-b border-slate-800 last:border-0 text-sm">
+                    <span>{h.code} {h.name}</span>
+                    <button onClick={() => handleDelete(h.code)} className="text-xs text-rose-400 px-2 py-1 bg-rose-500/10 rounded-lg">移除</button>
                   </div>
-                  <button type="button" onClick={() => setEditingId(null)} className="min-w-[44px] min-h-[44px] rounded-xl bg-slate-100 dark:bg-slate-800 font-bold">✕</button>
-                </div>
-
-                {((editingItem.actionType === 'buy' && editingItem.buyShares > 0) || (editingItem.actionType === 'trim' && editingItem.trimShares > 0)) && (
-                  <button
-                    type="button"
-                    onClick={() => handleSimulateExecute(editingItem)}
-                    className={`w-full min-h-[48px] rounded-2xl text-sm font-extrabold text-white shadow-md ${editingItem.actionType === 'buy' ? 'bg-emerald-600' : 'bg-rose-600'}`}
-                  >
-                    {editingItem.actionType === 'buy'
-                      ? `執行買進 ${formatLotsAndShares(editingItem.buyShares)}`
-                      : `執行減碼 ${formatLotsAndShares(editingItem.trimShares)}`}
-                  </button>
-                )}
-
-                <div className="grid grid-cols-2 gap-3 text-xs">
-                  <label className="space-y-1">
-                    <span className="text-slate-500">持有股數</span>
-                    <input type="number" step="100" min="0" value={editingItem.shares} onChange={(e) => updateHoldingField(editingItem.id, 'shares', Math.max(0, Number(e.target.value)))} className="w-full min-h-[44px] px-3 rounded-xl bg-slate-100 dark:bg-slate-900 border border-iosLine font-mono font-bold" />
-                  </label>
-                  <label className="space-y-1">
-                    <span className="text-slate-500">目標配置 %</span>
-                    <input type="number" step="1" min="0" max="100" value={editingItem.targetPct} onChange={(e) => updateHoldingField(editingItem.id, 'targetPct', Math.max(0, Math.min(100, Number(e.target.value))))} className="w-full min-h-[44px] px-3 rounded-xl bg-slate-100 dark:bg-slate-900 border border-iosLine font-mono font-bold" />
-                  </label>
-                </div>
-
-                <div className="grid grid-cols-2 gap-2 text-xs pt-2 border-t border-iosLine">
-                  <div className="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-900/70">基本面：{editingItem.fundScore.toFixed(0)}分</div>
-                  <div className="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-900/70">籌碼面：{editingItem.chipScore.toFixed(0)}分</div>
-                  <div className="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-900/70">技術面：{editingItem.techScore.toFixed(0)}分</div>
-                  <div className="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-900/70">消息面：{editingItem.newsScoreNorm.toFixed(0)}分 ({editingItem.newsTag})</div>
-                  <div className="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-900/70 col-span-2">波段高點：${editingItem.peakPrice} (移動停利觸發線：${(editingItem.peakPrice * (editingItem.type === 'stock' ? 0.9 : 0.94)).toFixed(2)})</div>
-                </div>
-
-                <button
-                  type="button"
-                  onClick={() => {
-                    const nextList = holdings.filter((h) => h.id !== editingItem.id);
-                    setHoldings(nextList);
-                    saveHoldingsToGas(sheetSourceUrl, nextList);
-                    setEditingId(null);
-                    showToast(`已移除 ${editingItem.ticker}`);
-                  }}
-                  className="w-full min-h-[44px] rounded-xl bg-rose-500/15 border border-rose-500/30 text-xs font-bold text-rose-500"
-                >
-                  從庫存中移除此標的
-                </button>
+                ))}
               </div>
             </div>
           )}
 
+          {/* Add Modal */}
           {showAddModal && (
-            <div className="fixed inset-0 z-40 bg-black/70 backdrop-blur-xs flex items-end justify-center" onClick={() => setShowAddModal(false)}>
-              <div className="w-full max-w-md bg-white dark:bg-iosCard border-t border-slate-200 dark:border-iosLine rounded-t-3xl p-5 space-y-4 safe-bottom-bar" onClick={(e) => e.stopPropagation()}>
-                <div className="flex items-center justify-between">
-                  <h3 className="text-base font-extrabold">新增台股或 ETF</h3>
-                  <button type="button" onClick={() => setShowAddModal(false)} className="min-w-[44px] min-h-[44px] rounded-xl bg-slate-100 dark:bg-slate-800 font-bold">✕</button>
+            <div className="fixed inset-0 z-50 bg-black/70 flex items-center justify-center p-4">
+              <div className="bg-slate-900 border border-slate-700 rounded-2xl p-5 w-full max-w-sm space-y-3">
+                <h3 className="font-bold text-base">新增追蹤標的</h3>
+                <input placeholder="股票代號 (例: 2330, 0050)" value={newCode} onChange={e => setNewCode(e.target.value)} className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-sm" />
+                <input type="number" placeholder="持有股數" value={newShares} onChange={e => setNewShares(e.target.value)} className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-sm" />
+                <input type="number" placeholder="目標配置 %" value={newTarget} onChange={e => setNewTarget(e.target.value)} className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-sm" />
+                <input type="number" placeholder="預估 EPS (選填，計算本益比用)" value={newEps} onChange={e => setNewEps(e.target.value)} className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-sm" />
+                <div className="flex gap-2 pt-2">
+                  <button onClick={() => setShowAddModal(false)} className="flex-1 py-2 rounded-xl bg-slate-800 text-sm">取消</button>
+                  <button onClick={handleAddStock} className="flex-1 py-2 rounded-xl bg-sky-600 text-sm font-semibold">新增並同步</button>
                 </div>
-                <div className="grid grid-cols-3 gap-2.5 text-xs">
-                  <label className="space-y-1">
-                    <span className="text-slate-500">代號</span>
-                    <input type="text" placeholder="如 2454" value={newCode} onChange={(e) => setNewCode(e.target.value)} className="w-full min-h-[44px] px-3 rounded-xl bg-slate-100 dark:bg-slate-900 border border-iosLine font-mono uppercase" />
-                  </label>
-                  <label className="space-y-1">
-                    <span className="text-slate-500">持有股數</span>
-                    <input type="number" step="100" min="0" value={newShares} onChange={(e) => setNewShares(e.target.value)} className="w-full min-h-[44px] px-3 rounded-xl bg-slate-100 dark:bg-slate-900 border border-iosLine font-mono" />
-                  </label>
-                  <label className="space-y-1">
-                    <span className="text-slate-500">目標配置 %</span>
-                    <input type="number" step="1" min="0" max="100" value={newTargetPct} onChange={(e) => setNewTargetPct(e.target.value)} className="w-full min-h-[44px] px-3 rounded-xl bg-slate-100 dark:bg-slate-900 border border-iosLine font-mono" />
-                  </label>
-                </div>
-                <button type="button" onClick={() => handleAddAsset()} className="w-full min-h-[46px] rounded-xl bg-blue-600 text-sm font-bold text-white">確認加入組合</button>
               </div>
             </div>
           )}
+
+          {/* Bottom Nav */}
+          <div className="fixed bottom-0 inset-x-0 bg-[#0b1120]/95 backdrop-blur border-t border-slate-800 flex justify-around py-2.5 pb-safe z-30">
+            <button onClick={() => setTab("holdings")} className={`text-xs font-medium ${tab === "holdings" ? "text-sky-400" : "text-slate-400"}`}>庫存與買賣</button>
+            <button onClick={() => setTab("orders")} className={`text-xs font-medium ${tab === "orders" ? "text-sky-400" : "text-slate-400"}`}>下單清單</button>
+            <button onClick={() => setTab("settings")} className={`text-xs font-medium ${tab === "settings" ? "text-sky-400" : "text-slate-400"}`}>追蹤與權重</button>
+          </div>
         </div>
       );
     }
 
-    const root = ReactDOM.createRoot(document.getElementById('root'));
-    root.render(
-      <ErrorBoundary>
-        <App />
-      </ErrorBoundary>
-    );
+    const root = ReactDOM.createRoot(document.getElementById("root"));
+    root.render(<ErrorBoundary><App /></ErrorBoundary>);
   </script>
 </body>
 </html>
