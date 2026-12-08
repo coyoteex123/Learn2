@@ -205,7 +205,7 @@
       const day = twDate.getDay();
       if (day === 0 || day === 6) return false;
       const mins = twDate.getHours() * 60 + twDate.getMinutes();
-      return mins >= 9 * 60 && mins <= 13 * 60 + 30;
+      return mins >= 9 * 60 && mins <= 13 * 60 + 35; // 含收盤後5分鐘結算
     }
 
     async function fetchGasSync(gasUrl) {
@@ -453,7 +453,9 @@
       useEffect(() => {
         if (trackInterval <= 0) return;
         const id = setInterval(() => {
-          setMarketOpen(isTwMarketOpen());
+          const open = isTwMarketOpen();
+          setMarketOpen(open);
+          if (!open) return; // 休市期間暫停自動輪詢
           setCountdown((prev) => {
             const nextVal = prev <= 1 ? trackInterval : prev - 1;
             if (prev <= 1) setTimeout(() => triggerPriceTick(false), 0);
@@ -520,15 +522,15 @@
           else if (safePctB >= 0.85) techScore -= 20;
           if (rsi14 <= 30) techScore += 15;
           else if (rsi14 >= 80) techScore -= 22;
-          if (safePctB <= 0.3 && volRatio >= 1.4) techScore += 10; // 低檔爆量止跌
-          if (safePctB >= 0.85 && volRatio < 0.7) techScore -= 12; // 高檔量價背離
+          if (safePctB <= 0.3 && volRatio >= 1.4) techScore += 10;
+          if (safePctB >= 0.85 && volRatio < 0.7) techScore -= 12;
           techScore = Math.max(15, Math.min(100, techScore));
 
           // 4. 消息面 (15%)：新聞情緒 + 防利多出盡
           let newsScoreNorm = Math.max(15, Math.min(100, 50 + newsScore * 0.5));
           let newsTag = newsScore > 15 ? '新聞偏多' : newsScore < -15 ? '新聞偏空' : '消息中性';
           if (newsScore > 20 && safePctB > 0.85) {
-            newsScoreNorm = 35; // 防利多出盡
+            newsScoreNorm = 35;
             newsTag = '利多出盡警戒';
           }
 
@@ -569,7 +571,7 @@
           } else {
             const strengthFactor = Math.max(0.4, Math.min(1.6, (score / 70) * (1 + safetyMarginPct / 120)));
             let baseAllocationPct = Math.max(2, Math.min(20, strengthFactor * 8));
-            if (isBearMarket) baseAllocationPct *= 0.5; // 大盤破季線風控減半
+            if (isBearMarket) baseAllocationPct *= 0.5;
             desiredBuyAmount = (baseAllocationPct / 100) * totalAssets;
             actionType = 'buy';
             actionLabel = isBearMarket ? '大盤破季線・減半買進' : '多維度共振・建議買進';
@@ -757,8 +759,9 @@
               </div>
               <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
                 {trackInterval > 0
-                  ? `自動同步 ${trackInterval}s (${countdown}s)${lastUpdatedTime ? `・${lastUpdatedTime}` : ''}`
-                  : `手動模式${lastUpdatedTime ? `・${lastUpdatedTime}` : ''}`}
+                  ? (marketOpen ? `自動同步 ${trackInterval}s (${countdown}s)` : '已收盤・暫停自動同步')
+                  : '手動模式'}
+                {lastUpdatedTime ? `・${lastUpdatedTime}` : ''}
               </p>
             </div>
             <button
