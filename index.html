@@ -91,6 +91,12 @@
     const STORAGE_KEY = 'tw_quant_iphone_pwa_v1';
     const DEFAULT_GAS_URL = 'https://script.google.com/macros/s/AKfycbyX61H_eb-_R3HIbTNktHpTNm9-uN4_K3IsQhty3XfDXXkKiHhBYObkx2ztTKkVwuiwgA/exec';
 
+    function normalizeTicker(raw) {
+      const t = String(raw || '').trim().toUpperCase();
+      if (/^\d{2,3}$/.test(t)) return '00' + t;
+      return t;
+    }
+
     class ErrorBoundary extends React.Component {
       constructor(props) {
         super(props);
@@ -286,23 +292,26 @@
       if (!Array.isArray(list)) return [];
       return list
         .filter((h) => h && typeof h === 'object' && h.ticker)
-        .map((h) => ({
-          ...h,
-          id: h.id || `h-${h.ticker}-${Math.random().toString(36).slice(2, 7)}`,
-          ticker: String(h.ticker).toUpperCase(),
-          name: String(h.name || `台股 ${h.ticker}`),
-          type: h.type === 'etf' || String(h.ticker).startsWith('00') ? 'etf' : 'stock',
-          price: Number(h.price) > 0 ? Number(h.price) : 100,
-          prevClose: Number(h.prevClose) > 0 ? Number(h.prevClose) : (Number(h.price) > 0 ? Number(h.price) : 100),
-          shares: Number(h.shares) >= 0 ? Number(h.shares) : 0,
-          targetPct: Number(h.targetPct) >= 0 ? Number(h.targetPct) : 10,
-          estEpsOrDiv: Number(h.estEpsOrDiv) > 0 ? Number(h.estEpsOrDiv) : 5,
-          fairPeOrYield: Number(h.fairPeOrYield) > 0 ? Number(h.fairPeOrYield) : 15,
-          fcfScore: Number(h.fcfScore) >= 1 ? Number(h.fcfScore) : 4,
-          yoyGrowth: typeof h.yoyGrowth === 'number' && !Number.isNaN(h.yoyGrowth) ? h.yoyGrowth : 15,
-          klineScore: typeof h.klineScore === 'number' && !Number.isNaN(h.klineScore) ? h.klineScore : 60,
-          bollingerPctB: typeof h.bollingerPctB === 'number' && !Number.isNaN(h.bollingerPctB) ? h.bollingerPctB : 0.4
-        }));
+        .map((h) => {
+          const code = normalizeTicker(h.ticker);
+          return {
+            ...h,
+            id: h.id || `h-${code}-${Math.random().toString(36).slice(2, 7)}`,
+            ticker: code,
+            name: String(h.name || `台股 ${code}`),
+            type: h.type === 'etf' || code.startsWith('00') ? 'etf' : 'stock',
+            price: Number(h.price) > 0 ? Number(h.price) : 100,
+            prevClose: Number(h.prevClose) > 0 ? Number(h.prevClose) : (Number(h.price) > 0 ? Number(h.price) : 100),
+            shares: Number(h.shares) >= 0 ? Number(h.shares) : 0,
+            targetPct: Number(h.targetPct) >= 0 ? Number(h.targetPct) : 10,
+            estEpsOrDiv: Number(h.estEpsOrDiv) > 0 ? Number(h.estEpsOrDiv) : 5,
+            fairPeOrYield: Number(h.fairPeOrYield) > 0 ? Number(h.fairPeOrYield) : 15,
+            fcfScore: Number(h.fcfScore) >= 1 ? Number(h.fcfScore) : 4,
+            yoyGrowth: typeof h.yoyGrowth === 'number' && !Number.isNaN(h.yoyGrowth) ? h.yoyGrowth : 15,
+            klineScore: typeof h.klineScore === 'number' && !Number.isNaN(h.klineScore) ? h.klineScore : 60,
+            bollingerPctB: typeof h.bollingerPctB === 'number' && !Number.isNaN(h.bollingerPctB) ? h.bollingerPctB : 0.4
+          };
+        });
     }
 
     function loadInitialState() {
@@ -438,7 +447,7 @@
         if (twseData && Array.isArray(twseData.msgArray)) {
           twseData.msgArray.forEach((row) => {
             if (!row) return;
-            const code = String(row.c || '').trim();
+            const code = normalizeTicker(row.c);
             const stockName = String(row.n || '').trim();
             if (code && stockName) {
               twseNames[code] = stockName;
@@ -539,8 +548,9 @@
         for (let i = 0; i < lines.length; i++) {
           const cols = lines[i].split(',').map((c) => c.replace(/^"|"$/g, '').trim());
           if (cols.length < 1) continue;
-          const code = cols[0].toUpperCase();
-          if (!code || code === '代號' || code === 'TICKER') continue;
+          const rawCode = cols[0].toUpperCase();
+          if (!rawCode || rawCode === '代號' || rawCode === 'TICKER') continue;
+          const code = normalizeTicker(rawCode);
           const name = cols[1] || '';
           const price = cols[2] ? parseFloat(cols[2]) : NaN;
           const prevClose = cols[3] ? parseFloat(cols[3]) : NaN;
@@ -576,7 +586,7 @@
         if (!res.ok) return null;
         const json = await res.json();
         if (json && json.ok && Array.isArray(json.holdings)) {
-          return json.holdings;
+          return json.holdings.map((h) => ({ ...h, ticker: normalizeTicker(h.ticker) }));
         }
         return null;
       } catch {
@@ -589,7 +599,7 @@
       if (!gasUrl || !gasUrl.includes('script.google.com')) return false;
       try {
         const payload = holdingsList.map((h) => ({
-          ticker: h.ticker,
+          ticker: normalizeTicker(h.ticker),
           name: h.name,
           shares: h.shares,
           targetPct: h.targetPct,
@@ -753,8 +763,9 @@
               if (Array.isArray(gasRows)) {
                 const nextFlash = {};
                 const nextHoldings = gasRows.map((row) => {
-                  const existing = baseList.find((h) => h.ticker === row.ticker);
-                  const preset = PRESET_DB[row.ticker];
+                  const code = normalizeTicker(row.ticker);
+                  const existing = baseList.find((h) => h.ticker === code);
+                  const preset = PRESET_DB[code];
                   const nextPrice = Number(row.price) > 0 ? Number(row.price) : (existing?.price ?? preset?.price ?? 100);
                   const nextPrev = Number(row.prevClose) > 0 ? Number(row.prevClose) : (existing?.prevClose ?? nextPrice);
                   if (existing) {
@@ -762,14 +773,14 @@
                     else if (nextPrice < existing.price) nextFlash[existing.id] = 'down';
                   }
                   return {
-                    id: existing?.id || `h-${row.ticker}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-                    ticker: row.ticker,
-                    name: row.name || existing?.name || preset?.name || `台股 ${row.ticker}`,
-                    type: row.ticker.startsWith('00') ? 'etf' : 'stock',
+                    id: existing?.id || `h-${code}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+                    ticker: code,
+                    name: row.name || existing?.name || preset?.name || `台股 ${code}`,
+                    type: code.startsWith('00') ? 'etf' : 'stock',
                     price: nextPrice,
                     prevClose: nextPrev,
-                    estEpsOrDiv: existing?.estEpsOrDiv ?? preset?.estEpsOrDiv ?? (row.ticker.startsWith('00') ? 5 : 6),
-                    fairPeOrYield: existing?.fairPeOrYield ?? preset?.fairPeOrYield ?? (row.ticker.startsWith('00') ? 5 : 16),
+                    estEpsOrDiv: existing?.estEpsOrDiv ?? preset?.estEpsOrDiv ?? (code.startsWith('00') ? 5 : 6),
+                    fairPeOrYield: existing?.fairPeOrYield ?? preset?.fairPeOrYield ?? (code.startsWith('00') ? 5 : 16),
                     fcfScore: existing?.fcfScore ?? preset?.fcfScore ?? 4,
                     yoyGrowth: existing?.yoyGrowth ?? preset?.yoyGrowth ?? 15,
                     klineScore: existing?.klineScore ?? preset?.klineScore ?? 60,
@@ -797,19 +808,20 @@
 
             if (Array.isArray(csvRows) && csvRows.length > 0) {
               csvRows.forEach((row) => {
-                csvByCode[row.ticker] = row;
-                const existingIdx = baseList.findIndex((h) => h.ticker === row.ticker);
+                const code = normalizeTicker(row.ticker);
+                csvByCode[code] = { ...row, ticker: code };
+                const existingIdx = baseList.findIndex((h) => h.ticker === code);
                 if (existingIdx === -1) {
-                  const preset = PRESET_DB[row.ticker];
+                  const preset = PRESET_DB[code];
                   baseList.push({
-                    id: `h-${row.ticker}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-                    ticker: row.ticker,
-                    name: row.name || preset?.name || `台股 ${row.ticker}`,
-                    type: row.ticker.startsWith('00') ? 'etf' : 'stock',
+                    id: `h-${code}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+                    ticker: code,
+                    name: row.name || preset?.name || `台股 ${code}`,
+                    type: code.startsWith('00') ? 'etf' : 'stock',
                     price: row.price ?? preset?.price ?? 100,
                     prevClose: row.prevClose ?? preset?.prevClose ?? row.price ?? 100,
-                    estEpsOrDiv: preset?.estEpsOrDiv ?? (row.ticker.startsWith('00') ? 5 : 6),
-                    fairPeOrYield: preset?.fairPeOrYield ?? (row.ticker.startsWith('00') ? 5 : 16),
+                    estEpsOrDiv: preset?.estEpsOrDiv ?? (code.startsWith('00') ? 5 : 6),
+                    fairPeOrYield: preset?.fairPeOrYield ?? (code.startsWith('00') ? 5 : 16),
                     fcfScore: preset?.fcfScore ?? 4,
                     yoyGrowth: preset?.yoyGrowth ?? 15,
                     klineScore: preset?.klineScore ?? 60,
@@ -1143,7 +1155,7 @@
       };
 
       const handleAddAsset = (codeOverride = null) => {
-        const rawCode = (codeOverride ?? newCode).trim().toUpperCase();
+        const rawCode = normalizeTicker(codeOverride ?? newCode);
         if (!rawCode) {
           showToast('請輸入台股或 ETF 代號');
           return;
