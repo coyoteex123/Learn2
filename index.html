@@ -89,6 +89,39 @@
     const { useState, useEffect, useMemo, useRef, useCallback } = React;
 
     const STORAGE_KEY = 'tw_quant_iphone_pwa_v1';
+    const DEFAULT_GAS_URL = 'https://script.google.com/macros/s/AKfycbyX61H_eb-_R3HIbTNktHpTNm9-uN4_K3IsQhty3XfDXXkKiHhBYObkx2ztTKkVwuiwgA/exec';
+
+    class ErrorBoundary extends React.Component {
+      constructor(props) {
+        super(props);
+        this.state = { hasError: false, errorMsg: '' };
+      }
+      static getDerivedStateFromError(error) {
+        return { hasError: true, errorMsg: error?.message || '未知錯誤' };
+      }
+      render() {
+        if (this.state.hasError) {
+          return (
+            <div className="min-h-screen bg-slate-950 text-white flex flex-col items-center justify-center p-6 text-center space-y-4">
+              <div className="text-3xl">⚠️</div>
+              <h2 className="text-lg font-bold">畫面載入發生異常</h2>
+              <p className="text-xs text-slate-400 font-mono break-all max-w-xs">{this.state.errorMsg}</p>
+              <button
+                type="button"
+                onClick={() => {
+                  try { localStorage.removeItem(STORAGE_KEY); } catch {}
+                  window.location.reload();
+                }}
+                className="px-5 py-3 rounded-xl bg-blue-600 text-sm font-bold text-white"
+              >
+                清除快取並重新載入
+              </button>
+            </div>
+          );
+        }
+        return this.props.children;
+      }
+    }
 
     const PRESET_DB = {
       '2330': {
@@ -249,11 +282,38 @@
       return `${odd} 股 (零股)`;
     }
 
+    function sanitizeHoldings(list) {
+      if (!Array.isArray(list)) return [];
+      return list
+        .filter((h) => h && typeof h === 'object' && h.ticker)
+        .map((h) => ({
+          ...h,
+          id: h.id || `h-${h.ticker}-${Math.random().toString(36).slice(2, 7)}`,
+          ticker: String(h.ticker).toUpperCase(),
+          name: String(h.name || `台股 ${h.ticker}`),
+          type: h.type === 'etf' || String(h.ticker).startsWith('00') ? 'etf' : 'stock',
+          price: Number(h.price) > 0 ? Number(h.price) : 100,
+          prevClose: Number(h.prevClose) > 0 ? Number(h.prevClose) : (Number(h.price) > 0 ? Number(h.price) : 100),
+          shares: Number(h.shares) >= 0 ? Number(h.shares) : 0,
+          targetPct: Number(h.targetPct) >= 0 ? Number(h.targetPct) : 10,
+          estEpsOrDiv: Number(h.estEpsOrDiv) > 0 ? Number(h.estEpsOrDiv) : 5,
+          fairPeOrYield: Number(h.fairPeOrYield) > 0 ? Number(h.fairPeOrYield) : 15,
+          fcfScore: Number(h.fcfScore) >= 1 ? Number(h.fcfScore) : 4,
+          yoyGrowth: typeof h.yoyGrowth === 'number' && !Number.isNaN(h.yoyGrowth) ? h.yoyGrowth : 15,
+          klineScore: typeof h.klineScore === 'number' && !Number.isNaN(h.klineScore) ? h.klineScore : 60,
+          bollingerPctB: typeof h.bollingerPctB === 'number' && !Number.isNaN(h.bollingerPctB) ? h.bollingerPctB : 0.4
+        }));
+    }
+
     function loadInitialState() {
       try {
         const raw = localStorage.getItem(STORAGE_KEY);
         if (!raw) return null;
-        return JSON.parse(raw);
+        const parsed = JSON.parse(raw);
+        if (parsed && Array.isArray(parsed.holdings)) {
+          parsed.holdings = sanitizeHoldings(parsed.holdings);
+        }
+        return parsed;
       } catch {
         return null;
       }
@@ -502,6 +562,51 @@
       }
     }
 
+    async function fetchGasSync(gasUrl) {
+      if (!gasUrl || !gasUrl.includes('script.google.com')) return null;
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 12000);
+      try {
+        const sep = gasUrl.includes('?') ? '&' : '?';
+        const res = await fetch(`${gasUrl.trim()}${sep}action=sync&_=${Date.now()}`, {
+          cache: 'no-store',
+          signal: controller.signal
+        });
+        clearTimeout(timer);
+        if (!res.ok) return null;
+        const json = await res.json();
+        if (json && json.ok && Array.isArray(json.holdings)) {
+          return json.holdings;
+        }
+        return null;
+      } catch {
+        clearTimeout(timer);
+        return null;
+      }
+    }
+
+    async function saveHoldingsToGas(gasUrl, holdingsList) {
+      if (!gasUrl || !gasUrl.includes('script.google.com')) return false;
+      try {
+        const payload = holdingsList.map((h) => ({
+          ticker: h.ticker,
+          name: h.name,
+          shares: h.shares,
+          targetPct: h.targetPct,
+          price: h.price,
+          prevClose: h.prevClose || h.price
+        }));
+        await fetch(gasUrl.trim(), {
+          method: 'POST',
+          headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+          body: JSON.stringify({ action: 'save', holdings: payload })
+        });
+        return true;
+      } catch {
+        return false;
+      }
+    }
+
     const IconWallet = () => (
       <svg className="w-5 h-5" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24">
         <path strokeLinecap="round" strokeLinejoin="round" d="M19 7V4a1 1 0 00-1-1H5a2 2 0 000 4h15a1 1 0 011 1v4h-3a2 2 0 000 4h3a1 1 0 001-1v-2a1 1 0 00-1-1" />
@@ -555,9 +660,9 @@
         saved?.theme === 'light' ? 'light' : 'dark'
       );
       const [sheetSourceUrl, setSheetSourceUrl] = useState(() =>
-        typeof saved?.sheetSourceUrl === 'string'
+        typeof saved?.sheetSourceUrl === 'string' && saved.sheetSourceUrl.includes('script.google.com')
           ? saved.sheetSourceUrl
-          : './holdings.csv'
+          : DEFAULT_GAS_URL
       );
       const [countdown, setCountdown] = useState(15);
       const [isRefreshing, setIsRefreshing] = useState(false);
@@ -641,6 +746,52 @@
 
           try {
             let baseList = [...holdingsRef.current];
+            const isGas = sheetSourceUrl && sheetSourceUrl.includes('script.google.com');
+
+            if (isGas) {
+              const gasRows = await fetchGasSync(sheetSourceUrl);
+              if (Array.isArray(gasRows)) {
+                const nextFlash = {};
+                const nextHoldings = gasRows.map((row) => {
+                  const existing = baseList.find((h) => h.ticker === row.ticker);
+                  const preset = PRESET_DB[row.ticker];
+                  const nextPrice = Number(row.price) > 0 ? Number(row.price) : (existing?.price ?? preset?.price ?? 100);
+                  const nextPrev = Number(row.prevClose) > 0 ? Number(row.prevClose) : (existing?.prevClose ?? nextPrice);
+                  if (existing) {
+                    if (nextPrice > existing.price) nextFlash[existing.id] = 'up';
+                    else if (nextPrice < existing.price) nextFlash[existing.id] = 'down';
+                  }
+                  return {
+                    id: existing?.id || `h-${row.ticker}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+                    ticker: row.ticker,
+                    name: row.name || existing?.name || preset?.name || `台股 ${row.ticker}`,
+                    type: row.ticker.startsWith('00') ? 'etf' : 'stock',
+                    price: nextPrice,
+                    prevClose: nextPrev,
+                    estEpsOrDiv: existing?.estEpsOrDiv ?? preset?.estEpsOrDiv ?? (row.ticker.startsWith('00') ? 5 : 6),
+                    fairPeOrYield: existing?.fairPeOrYield ?? preset?.fairPeOrYield ?? (row.ticker.startsWith('00') ? 5 : 16),
+                    fcfScore: existing?.fcfScore ?? preset?.fcfScore ?? 4,
+                    yoyGrowth: existing?.yoyGrowth ?? preset?.yoyGrowth ?? 15,
+                    klineScore: existing?.klineScore ?? preset?.klineScore ?? 60,
+                    klineSignal: existing?.klineSignal ?? preset?.klineSignal ?? '中性震盪K線',
+                    bollingerPctB: existing?.bollingerPctB ?? preset?.bollingerPctB ?? 0.4,
+                    bbUpper: existing?.bbUpper ?? null,
+                    bbMiddle: existing?.bbMiddle ?? null,
+                    bbLower: existing?.bbLower ?? null,
+                    sector: existing?.sector ?? preset?.sector ?? '試算表同步標的',
+                    shares: typeof row.shares === 'number' ? row.shares : (existing?.shares ?? 0),
+                    targetPct: typeof row.targetPct === 'number' ? row.targetPct : (existing?.targetPct ?? 10)
+                  };
+                });
+                setHoldings(nextHoldings);
+                setFlashMap(nextFlash);
+                setLastUpdatedTime(new Date().toLocaleTimeString('zh-TW', { hour12: false }));
+                if (manual) showToast('已透過 Google 雲端同步最新報價');
+                setTimeout(() => setFlashMap({}), 900);
+                return;
+              }
+            }
+
             const csvRows = await fetchCsvSheetData(sheetSourceUrl);
             const csvByCode = {};
 
@@ -703,12 +854,12 @@
               else if (nextPrice < item.price) nextFlash[item.id] = 'down';
 
               const pctBDelta = ((nextPrice - item.price) / Math.max(1, item.price)) * 6;
-              const nextPctB = Math.max(0.02, Math.min(0.99, Number((item.bollingerPctB + pctBDelta).toFixed(2))));
+              const nextPctB = Math.max(0.02, Math.min(0.99, Number(((item.bollingerPctB ?? 0.4) + pctBDelta).toFixed(2))));
 
               const hasChinese = (str) => /[\u4e00-\u9fa5]/.test(str || '');
               const candidateName = live?.name || csvRow?.name;
               const nextName =
-                candidateName && (hasChinese(candidateName) || item.name.startsWith('台股 ') || !item.name)
+                candidateName && (hasChinese(candidateName) || (item.name || '').startsWith('台股 ') || !item.name)
                   ? candidateName
                   : item.name;
 
@@ -774,7 +925,7 @@
       }, [trackInterval, triggerPriceTick]);
 
       const analyzed = useMemo(() => {
-        const totalMarketVal = holdings.reduce((sum, h) => sum + h.price * h.shares, 0);
+        const totalMarketVal = holdings.reduce((sum, h) => sum + (h.price || 0) * (h.shares || 0), 0);
         const totalAssets = totalMarketVal + idleCash;
         const wValuation = weights.valuation ?? 35;
         const wFcf = weights.fcf ?? 25;
@@ -783,30 +934,33 @@
         const wSum = wValuation + wFcf + wGrowth + wKline || 100;
 
         const firstPass = holdings.map((h) => {
-          const marketVal = h.price * h.shares;
+          const safePrice = Number(h.price) > 0 ? Number(h.price) : 100;
+          const safeShares = Number(h.shares) >= 0 ? Number(h.shares) : 0;
+          const safePctB = typeof h.bollingerPctB === 'number' && !Number.isNaN(h.bollingerPctB) ? h.bollingerPctB : 0.4;
+          const marketVal = safePrice * safeShares;
           const currentPct = totalAssets > 0 ? (marketVal / totalAssets) * 100 : 0;
-          const overPct = Math.max(0, currentPct - h.targetPct);
+          const overPct = Math.max(0, currentPct - (h.targetPct || 0));
 
-          const baseClose = h.prevClose || h.price;
-          const dayChangePct = baseClose > 0 ? ((h.price - baseClose) / baseClose) * 100 : 0;
+          const baseClose = h.prevClose || safePrice;
+          const dayChangePct = baseClose > 0 ? ((safePrice - baseClose) / baseClose) * 100 : 0;
 
           let metricVal = 0;
           let safetyMarginPct = 0;
           if (h.type === 'stock') {
             const safeEps = typeof h.estEpsOrDiv === 'number' && h.estEpsOrDiv > 0 ? h.estEpsOrDiv : 1;
-            metricVal = h.price / safeEps;
+            metricVal = safePrice / safeEps;
             const safeFairPe = typeof h.fairPeOrYield === 'number' && h.fairPeOrYield > 0 ? h.fairPeOrYield : 20;
             safetyMarginPct = ((safeFairPe - metricVal) / safeFairPe) * 100;
           } else {
             const safeDiv = typeof h.estEpsOrDiv === 'number' && h.estEpsOrDiv > 0 ? h.estEpsOrDiv : 0;
-            metricVal = h.price > 0 ? (safeDiv / h.price) * 100 : 0;
+            metricVal = safePrice > 0 ? (safeDiv / safePrice) * 100 : 0;
             const safeTargetYield = typeof h.fairPeOrYield === 'number' && h.fairPeOrYield > 0 ? h.fairPeOrYield : 5;
             safetyMarginPct = ((metricVal - safeTargetYield) / safeTargetYield) * 100;
           }
 
           const valScore = Math.max(20, Math.min(100, 70 + safetyMarginPct * 1.5));
-          const fcfScoreNorm = Math.max(20, Math.min(100, h.fcfScore * 20));
-          const growthScoreNorm = Math.max(20, Math.min(100, 50 + h.yoyGrowth * 1.6));
+          const fcfScoreNorm = Math.max(20, Math.min(100, (h.fcfScore || 4) * 20));
+          const growthScoreNorm = Math.max(20, Math.min(100, 50 + (h.yoyGrowth || 0) * 1.6));
           const klineScoreNorm = Math.max(20, Math.min(100, h.klineScore ?? 60));
 
           const score =
@@ -818,14 +972,14 @@
 
           let bbMultiplier = 1.0;
           let bbTag = '中軌震盪';
-          if (h.bollingerPctB <= 0.25) {
+          if (safePctB <= 0.25) {
             bbMultiplier = 1.25;
-            bbTag = `下軌低檔 %B ${Math.round(h.bollingerPctB * 100)}%`;
-          } else if (h.bollingerPctB >= 0.85) {
+            bbTag = `下軌低檔 %B ${Math.round(safePctB * 100)}%`;
+          } else if (safePctB >= 0.85) {
             bbMultiplier = 0.65;
-            bbTag = `上軌高檔 %B ${Math.round(h.bollingerPctB * 100)}%`;
+            bbTag = `上軌高檔 %B ${Math.round(safePctB * 100)}%`;
           } else {
-            bbTag = `中軌 %B ${Math.round(h.bollingerPctB * 100)}%`;
+            bbTag = `中軌 %B ${Math.round(safePctB * 100)}%`;
           }
 
           let trimAmount = 0;
@@ -837,13 +991,13 @@
 
           const shouldTrimSell =
             marketVal > 0 &&
-            (h.bollingerPctB >= 0.9 || (safetyMarginPct < -20 && h.bollingerPctB >= 0.75) || (klineScoreNorm <= 38 && h.bollingerPctB >= 0.75));
+            (safePctB >= 0.9 || (safetyMarginPct < -20 && safePctB >= 0.75) || (klineScoreNorm <= 38 && safePctB >= 0.75));
 
           if (shouldTrimSell) {
-            trimPctOfPosition = h.bollingerPctB >= 0.95 ? 25 : 15;
+            trimPctOfPosition = safePctB >= 0.95 ? 25 : 15;
             trimAmount = Math.min(marketVal, (marketVal * trimPctOfPosition) / 100);
-            trimShares = h.price > 0 ? Math.floor(trimAmount / h.price) : 0;
-            trimAmount = trimShares * h.price;
+            trimShares = safePrice > 0 ? Math.floor(trimAmount / safePrice) : 0;
+            trimAmount = trimShares * safePrice;
             if (trimShares > 0) {
               actionType = 'trim';
               actionLabel = `高檔/K線轉弱・建議賣出 ${trimPctOfPosition}%`;
@@ -860,13 +1014,16 @@
             desiredBuyAmount = (baseAllocationPct / 100) * totalAssets;
             actionType = 'buy';
             actionLabel =
-              score >= 75 && h.bollingerPctB <= 0.45
+              score >= 75 && safePctB <= 0.45
                 ? '高分＋K線低檔共振・建議買進'
                 : '評分符合・分批買進';
           }
 
           return {
             ...h,
+            price: safePrice,
+            shares: safeShares,
+            bollingerPctB: safePctB,
             marketVal,
             currentPct,
             overPct,
@@ -931,9 +1088,7 @@
         };
       }, [holdings, idleCash, includeTrimProceeds, weights, minScore]);
 
-      const filteredItems = useMemo(() => {
-        return analyzed.items;
-      }, [analyzed.items]);
+      const filteredItems = useMemo(() => analyzed.items, [analyzed.items]);
 
       const editingItem = useMemo(
         () => analyzed.items.find((i) => i.id === editingId) || null,
@@ -941,8 +1096,8 @@
       );
 
       const updateHoldingField = (id, field, value) => {
-        setHoldings((prev) =>
-          prev.map((h) => {
+        setHoldings((prev) => {
+          const next = prev.map((h) => {
             if (h.id !== id) return h;
             const extra =
               field === 'shares'
@@ -951,30 +1106,36 @@
                 ? { _userEditedTarget: true }
                 : {};
             return { ...h, [field]: value, ...extra };
-          })
-        );
+          });
+          saveHoldingsToGas(sheetSourceUrl, next);
+          return next;
+        });
       };
 
       const handleSimulateExecute = (item) => {
         if (item.actionType === 'buy' && item.buyShares > 0) {
           const cost = item.buyShares * item.price;
-          setHoldings((prev) =>
-            prev.map((h) =>
+          setHoldings((prev) => {
+            const next = prev.map((h) =>
               h.id === item.id ? { ...h, shares: h.shares + item.buyShares, _userEditedShares: true } : h
-            )
-          );
+            );
+            saveHoldingsToGas(sheetSourceUrl, next);
+            return next;
+          });
           setIdleCash((c) => Math.max(0, c - cost));
           setEditingId(null);
           showToast(`已執行買進 ${item.ticker} ${formatLotsAndShares(item.buyShares)}`);
         } else if (item.actionType === 'trim' && item.trimShares > 0) {
           const proceeds = item.trimShares * item.price;
-          setHoldings((prev) =>
-            prev.map((h) =>
+          setHoldings((prev) => {
+            const next = prev.map((h) =>
               h.id === item.id
                 ? { ...h, shares: Math.max(0, h.shares - item.trimShares), _userEditedShares: true }
                 : h
-            )
-          );
+            );
+            saveHoldingsToGas(sheetSourceUrl, next);
+            return next;
+          });
           setIdleCash((c) => c + proceeds);
           setEditingId(null);
           showToast(`已執行減碼 ${item.ticker} ${formatLotsAndShares(item.trimShares)}，回收現金`);
@@ -1022,11 +1183,14 @@
               _userEditedTarget: true
             };
 
-        setHoldings((prev) => [...prev, newEntry]);
+        const nextList = [...holdings, newEntry];
+        setHoldings(nextList);
         setNewCode('');
         setShowAddModal(false);
-        showToast(`已加入 ${newEntry.ticker}，正在自動抓取報價...`);
-        setTimeout(() => triggerPriceTick(false), 150);
+        showToast(`已加入 ${newEntry.ticker}，正在同步至試算表與抓取報價...`);
+        saveHoldingsToGas(sheetSourceUrl, nextList).then(() => {
+          setTimeout(() => triggerPriceTick(false), 300);
+        });
       };
 
       const handleDownloadGithubCsv = () => {
@@ -1115,7 +1279,7 @@
             if (typeof data.idleCash === 'number') setIdleCash(data.idleCash);
             if (typeof data.includeTrimProceeds === 'boolean')
               setIncludeTrimProceeds(data.includeTrimProceeds);
-            if (Array.isArray(data.holdings)) setHoldings(data.holdings);
+            if (Array.isArray(data.holdings)) setHoldings(sanitizeHoldings(data.holdings));
             if (data.weights) {
               setWeights({
                 valuation: data.weights.valuation ?? 35,
@@ -1159,7 +1323,6 @@
 
       return (
         <div className="min-h-screen bg-slate-50 dark:bg-iosBg text-slate-900 dark:text-slate-100 max-w-md mx-auto relative transition-colors duration-200">
-          {/* 頂部狀態列 */}
           <header className="sticky top-0 z-20 bg-white/90 dark:bg-iosBg/90 backdrop-blur-md border-b border-slate-200 dark:border-iosLine safe-top px-4 pb-3 flex items-center justify-between">
             <div>
               <div className="flex items-center gap-2">
@@ -1188,14 +1351,12 @@
             </div>
           </header>
 
-          {/* Toast 提示 */}
           {toast && (
             <div className="fixed top-20 left-1/2 -translate-x-1/2 z-50 px-4 py-2.5 rounded-2xl bg-slate-800/95 text-white text-xs font-semibold border border-slate-600/60 shadow-2xl whitespace-nowrap">
               {toast}
             </div>
           )}
 
-          {/* iPhone Safari 加入主畫面提示 */}
           {showInstallTip && (
             <div className="mx-4 mt-3 p-3.5 rounded-2xl bg-gradient-to-r from-blue-950/90 to-indigo-950/90 border border-blue-400/30 flex items-start justify-between gap-2">
               <div className="text-xs leading-relaxed text-blue-100">
@@ -1213,7 +1374,6 @@
             </div>
           )}
 
-          {/* 主內容區 */}
           <main className="px-4 pt-3 safe-bottom-content space-y-4">
             {activeTab === 'portfolio' && (
               <>
@@ -1747,13 +1907,13 @@
                 </section>
 
                 <section className="rounded-2xl bg-white dark:bg-iosCard border border-slate-200 dark:border-iosLine p-4 space-y-2.5 text-xs">
-                  <h2 className="text-sm font-bold text-slate-900 dark:text-white">GitHub 表格 / CSV 自動同步</h2>
+                  <h2 className="text-sm font-bold text-slate-900 dark:text-white">Google Apps Script / CSV 自動同步</h2>
                   <p className="text-slate-600 dark:text-slate-300 leading-relaxed">
-                    瀏覽器無法直接改寫您 GitHub 裡的檔案，但可由下方自動讀取同倉庫的 <span className="font-mono font-bold">./holdings.csv</span> 或您發布的 Google 試算表 CSV 連結（最穩定、免代理）。
+                    已串接您的 Google Apps Script 雲端 API，網頁新增或修改持股會自動寫回試算表，並由 Google 伺服器直接抓取最新報價。
                   </p>
                   <input
                     type="text"
-                    placeholder="./holdings.csv 或 https://.../pub?output=csv"
+                    placeholder="https://script.google.com/macros/s/.../exec"
                     value={sheetSourceUrl}
                     onChange={(e) => setSheetSourceUrl(e.target.value)}
                     className="w-full min-h-[44px] px-3 rounded-xl bg-slate-100 dark:bg-slate-900 border border-slate-300 dark:border-iosLine font-mono text-xs text-slate-900 dark:text-white"
@@ -1831,7 +1991,6 @@
             )}
           </main>
 
-          {/* 底部固定 iOS Tab Bar */}
           <nav className="fixed bottom-0 left-1/2 -translate-x-1/2 w-full max-w-md z-30 bg-white/95 dark:bg-slate-950/95 backdrop-blur-lg border-t border-slate-200 dark:border-iosLine safe-bottom-bar grid grid-cols-3">
             {[
               { id: 'portfolio', label: '庫存與買賣', icon: <IconWallet /> },
@@ -1855,7 +2014,6 @@
             })}
           </nav>
 
-          {/* 標的詳情與庫存調整 Bottom Sheet Modal */}
           {editingItem && (
             <div
               className="fixed inset-0 z-40 bg-black/70 backdrop-blur-xs flex items-end justify-center"
@@ -1975,9 +2133,11 @@
                 <button
                   type="button"
                   onClick={() => {
-                    setHoldings((prev) => prev.filter((h) => h.id !== editingItem.id));
+                    const nextList = holdings.filter((h) => h.id !== editingItem.id);
+                    setHoldings(nextList);
+                    saveHoldingsToGas(sheetSourceUrl, nextList);
                     setEditingId(null);
-                    showToast(`已移除 ${editingItem.ticker}`);
+                    showToast(`已移除 ${editingItem.ticker} 並同步至試算表`);
                   }}
                   className="w-full min-h-[44px] rounded-xl bg-rose-500/15 border border-rose-500/30 text-xs font-bold text-rose-600 dark:text-rose-300"
                 >
@@ -1987,7 +2147,6 @@
             </div>
           )}
 
-          {/* 新增標的 Modal */}
           {showAddModal && (
             <div
               className="fixed inset-0 z-40 bg-black/70 backdrop-blur-xs flex items-end justify-center"
@@ -2086,7 +2245,11 @@
     }
 
     const root = ReactDOM.createRoot(document.getElementById('root'));
-    root.render(<App />);
+    root.render(
+      <ErrorBoundary>
+        <App />
+      </ErrorBoundary>
+    );
   </script>
 </body>
 </html>
