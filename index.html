@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-  <title>台股量化庫存決策 v3.2</title>
+  <title>台股量化庫存決策・客觀升級版</title>
   <script src="https://cdn.tailwindcss.com"></script>
   <script crossorigin src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
   <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
@@ -26,7 +26,7 @@
   <script type="text/babel">
     const { useState, useEffect, useMemo, Component } = React;
 
-    const APP_VERSION = "v3.2";
+    const APP_VERSION = "客觀升級版";
     const DEFAULT_GAS_URL = "https://script.google.com/macros/s/AKfycbyX61H_eb-_R3HIbTNktHpTNm9-uN4_K3IsQhty3XfDXXkKiHhBYObkx2ztTKkVwuiwgA/exec";
 
     // ErrorBoundary 防黑屏
@@ -87,14 +87,12 @@
           price: Number(item.price) || 0,
           prevClose: Number(item.prevClose) || 0,
           eps: Number.isFinite(Number(item.eps)) ? Number(item.eps) : 0,
-          fairPe: Number.isFinite(Number(item.fairPe)) ? Number(item.fairPe) : 20,
+          fairPe: Number.isFinite(Number(item.fairPe)) && Number(item.fairPe) > 0 ? Number(item.fairPe) : 20,
           rsi14: Number.isFinite(Number(item.rsi14)) ? Number(item.rsi14) : 50,
           bollingerPctB: Number.isFinite(Number(item.bollingerPctB)) ? Number(item.bollingerPctB) : 0.5,
           volRatio: Number.isFinite(Number(item.volRatio)) ? Number(item.volRatio) : 1,
           instNet: Number.isFinite(Number(item.instNet)) ? Number(item.instNet) : 0,
           newsScore: Number.isFinite(Number(item.newsScore)) ? Number(item.newsScore) : 0,
-          controlPrice: Number.isFinite(Number(item.controlPrice)) ? Number(item.controlPrice) : 0,
-          controlStatus: item.controlStatus || "support",
           peakPrice: Number.isFinite(Number(item.peakPrice)) ? Number(item.peakPrice) : (Number(item.price) || 0)
         }));
     }
@@ -130,6 +128,24 @@
         const v = localStorage.getItem("tw_max_deploy_pct");
         return v !== null ? Number(v) : 40;
       });
+
+      // 四大維度權重設定
+      const [weights, setWeights] = useState(() => {
+        try {
+          const saved = JSON.parse(localStorage.getItem("tw_weights") || "null");
+          if (saved && typeof saved.basic === "number") return saved;
+        } catch {}
+        return { basic: 35, chip: 25, tech: 25, news: 15 };
+      });
+
+      // 移動停利與大盤過濾設定
+      const [stockStopPct, setStockStopPct] = useState(() => Number(localStorage.getItem("tw_stock_stop")) || 10);
+      const [etfStopPct, setEtfStopPct] = useState(() => Number(localStorage.getItem("tw_etf_stop")) || 6);
+      const [useMarketFilter, setUseMarketFilter] = useState(() => {
+        const v = localStorage.getItem("tw_market_filter");
+        return v !== null ? v === "true" : true;
+      });
+
       const [marketAbove60, setMarketAbove60] = useState(true);
       const [syncing, setSyncing] = useState(false);
       const [lastSync, setLastSync] = useState("");
@@ -139,13 +155,16 @@
       const [newShares, setNewShares] = useState("1000");
       const [newTarget, setNewTarget] = useState("20");
       const [newEps, setNewEps] = useState("");
+      const [newFairPe, setNewFairPe] = useState("20");
 
-      useEffect(() => {
-        localStorage.setItem("tw_holdings_v2", JSON.stringify(holdings));
-      }, [holdings]);
+      useEffect(() => { localStorage.setItem("tw_holdings_v2", JSON.stringify(holdings)); }, [holdings]);
       useEffect(() => { localStorage.setItem("tw_cash", String(cash)); }, [cash]);
       useEffect(() => { localStorage.setItem("tw_reserve_pct", String(reservePct)); }, [reservePct]);
       useEffect(() => { localStorage.setItem("tw_max_deploy_pct", String(maxDeployPct)); }, [maxDeployPct]);
+      useEffect(() => { localStorage.setItem("tw_weights", JSON.stringify(weights)); }, [weights]);
+      useEffect(() => { localStorage.setItem("tw_stock_stop", String(stockStopPct)); }, [stockStopPct]);
+      useEffect(() => { localStorage.setItem("tw_etf_stop", String(etfStopPct)); }, [etfStopPct]);
+      useEffect(() => { localStorage.setItem("tw_market_filter", String(useMarketFilter)); }, [useMarketFilter]);
       useEffect(() => { localStorage.setItem("gas_url", gasUrl); }, [gasUrl]);
 
       const syncFromCloud = async () => {
@@ -211,60 +230,96 @@
       const totalAssets = totalStockValue + cash;
       const reserveAmount = Math.round(totalAssets * (reservePct / 100));
       const investableCash = Math.max(0, cash - reserveAmount);
-      const marketMultiplier = marketAbove60 ? 1 : 0.5;
+      const marketMultiplier = (useMarketFilter && !marketAbove60) ? 0.5 : 1;
       const singleOrderCap = Math.round(investableCash * (maxDeployPct / 100) * marketMultiplier);
 
-      // 量化評分與訊號計算（已將大量控價線納入評分與風控）
+      // 四大維度量化評分與訊號計算
       const analyzedHoldings = useMemo(() => {
+        const wSum = (weights.basic + weights.chip + weights.tech + weights.news) || 100;
+
         return holdings.map(h => {
           const val = h.price * h.shares;
           const currentPct = totalAssets > 0 ? (val / totalAssets) * 100 : 0;
           const isEtf = h.code.startsWith("00");
 
-          // 預估本益比 & 安全邊際
+          // 1. 基本面 (預估本益比 & 安全邊際)
           const estPe = !isEtf && h.eps > 0 && h.price > 0 ? (h.price / h.eps) : 0;
-          const fairPrice = !isEtf && h.eps > 0 ? h.eps * (h.fairPe || 20) : (h.controlPrice > 0 ? h.controlPrice * 1.05 : h.price);
-          const marginOfSafety = h.price > 0 && fairPrice > 0 ? Math.round(((fairPrice - h.price) / fairPrice) * 100) : 0;
+          const fairPrice = !isEtf && h.eps > 0 ? h.eps * (h.fairPe || 20) : h.price;
+          const marginOfSafety = (!isEtf && h.eps > 0 && h.price > 0 && fairPrice > 0)
+            ? Math.round(((fairPrice - h.price) / fairPrice) * 100)
+            : 0;
 
-          // 1. 技術面分數 (RSI + 布林 %B + 控價線)
-          let techScore = 50;
-          if (h.rsi14 < 35) techScore += 20;
-          else if (h.rsi14 > 75) techScore -= 20;
-          if (h.bollingerPctB < 0.25) techScore += 15;
-          else if (h.bollingerPctB > 0.85) techScore -= 15;
+          let basicScore = 50;
+          if (!isEtf && h.eps > 0) {
+            if (marginOfSafety >= 20) basicScore = 85;
+            else if (marginOfSafety >= 10) basicScore = 70;
+            else if (marginOfSafety >= 0) basicScore = 55;
+            else if (marginOfSafety >= -15) basicScore = 35;
+            else basicScore = 20;
+          } else if (isEtf) {
+            basicScore = 60; // ETF 無單一 EPS，給予中性偏多基準
+          }
 
-          if (h.controlStatus === "breakout") techScore += 15;
-          else if (h.controlStatus === "support") techScore += 5;
-          else if (h.controlStatus === "breakdown") techScore -= 15;
-
-          // 2. 籌碼面分數
+          // 2. 籌碼面 (三大法人買賣超)
           let chipScore = 50;
-          if (h.instNet > 500) chipScore += 25;
-          else if (h.instNet > 0) chipScore += 10;
-          else if (h.instNet < -500) chipScore -= 25;
-          else if (h.instNet < 0) chipScore -= 10;
+          if (h.instNet > 1000) chipScore = 85;
+          else if (h.instNet > 200) chipScore = 70;
+          else if (h.instNet > 0) chipScore = 60;
+          else if (h.instNet < -1000) chipScore = 15;
+          else if (h.instNet < -200) chipScore = 30;
+          else if (h.instNet < 0) chipScore = 40;
 
-          // 3. 消息面分數 (防利多出盡)
-          let newsAdj = 50 + (h.newsScore * 0.3);
-          if (h.newsScore > 30 && h.bollingerPctB > 0.85) newsAdj -= 20;
+          // 3. 技術面 (RSI 14 + 布林 %B + 量價比)
+          let techScore = 50;
+          if (h.rsi14 < 30) techScore += 25;
+          else if (h.rsi14 < 40) techScore += 15;
+          else if (h.rsi14 > 75) techScore -= 25;
+          else if (h.rsi14 > 65) techScore -= 10;
 
-          const totalScore = Math.max(0, Math.min(100, Math.round(techScore * 0.45 + chipScore * 0.35 + newsAdj * 0.2)));
+          if (h.bollingerPctB < 0.2) techScore += 20;
+          else if (h.bollingerPctB < 0.35) techScore += 10;
+          else if (h.bollingerPctB > 0.85) techScore -= 20;
 
-          // 移動停利檢查 (個股回落10%, ETF回落6%)
-          const drawdownLimit = isEtf ? 0.06 : 0.10;
+          // 量價背離扣分（高檔爆量不漲）
+          if (h.bollingerPctB > 0.8 && h.volRatio > 1.8) techScore -= 10;
+          techScore = Math.max(0, Math.min(100, techScore));
+
+          // 4. 消息面 (新聞情緒分數 + 防利多出盡)
+          let newsAdj = 50 + (h.newsScore * 0.35);
+          if (h.newsScore > 30 && h.bollingerPctB > 0.85) {
+            newsAdj -= 25; // 防利多出盡
+          }
+          newsAdj = Math.max(0, Math.min(100, newsAdj));
+
+          const totalScore = Math.max(0, Math.min(100, Math.round(
+            (basicScore * weights.basic +
+             chipScore * weights.chip +
+             techScore * weights.tech +
+             newsAdj * weights.news) / wSum
+          )));
+
+          // 移動停利檢查
+          const drawdownLimit = (isEtf ? etfStopPct : stockStopPct) / 100;
           const trailingStopHit = h.peakPrice > 0 && h.price < h.peakPrice * (1 - drawdownLimit);
 
           let action = "觀望持有";
           let actionType = "hold";
-          if (trailingStopHit || (h.controlStatus === "breakdown" && h.instNet < 0)) {
-            action = "觸發風控・建議減碼";
+          let suggestedAmt = 0;
+
+          if (trailingStopHit) {
+            action = "觸發移動停利・建議減碼";
+            actionType = "sell";
+          } else if ((currentPct > h.targetPct + 5) && (h.bollingerPctB >= 0.90 || h.rsi14 >= 80)) {
+            action = "超配且過熱・建議調節";
+            actionType = "sell";
+          } else if (h.bollingerPctB >= 0.95 || h.rsi14 >= 85) {
+            action = "技術面極度過熱・建議減碼";
             actionType = "sell";
           } else if (totalScore >= 60 && currentPct < h.targetPct && singleOrderCap > 0) {
             action = "多維度共振・建議買進";
             actionType = "buy";
-          } else if (h.bollingerPctB >= 0.92 || h.rsi14 >= 82) {
-            action = "技術面過熱・建議調節";
-            actionType = "sell";
+            const gapAmt = Math.max(0, (totalAssets * (h.targetPct / 100)) - val);
+            suggestedAmt = Math.min(singleOrderCap, Math.round(gapAmt));
           }
 
           return {
@@ -276,10 +331,11 @@
             marginOfSafety,
             totalScore,
             action,
-            actionType
+            actionType,
+            suggestedAmt
           };
         });
-      }, [holdings, totalAssets, singleOrderCap]);
+      }, [holdings, totalAssets, singleOrderCap, weights, stockStopPct, etfStopPct]);
 
       const handleAddStock = () => {
         const code = normalizeCode(newCode);
@@ -292,7 +348,7 @@
             shares: Number(newShares) || 0,
             targetPct: Number(newTarget) || 0,
             eps: Number(newEps) || 0,
-            fairPe: 20,
+            fairPe: Number(newFairPe) || 20,
             price: 0,
             prevClose: 0,
             rsi14: 50,
@@ -300,8 +356,6 @@
             volRatio: 1,
             instNet: 0,
             newsScore: 0,
-            controlPrice: 0,
-            controlStatus: "support",
             peakPrice: 0
           }
         ];
@@ -313,25 +367,15 @@
         setTimeout(syncFromCloud, 800);
       };
 
+      const handleUpdateHoldingField = (code, field, value) => {
+        const updated = holdings.map(h => h.code === code ? { ...h, [field]: Number(value) || 0 } : h);
+        setHoldings(updated);
+      };
+
       const handleDelete = (code) => {
         const updated = holdings.filter(h => h.code !== code);
         setHoldings(updated);
         saveToCloud(updated);
-      };
-
-      // 精簡關鍵數值顯示（若尚未從 GAS 帶入則顯示 -- 方便確認版面已更新）
-      const controlKeyValue = (status, price) => {
-        if (!price) {
-          return <span className="text-[11px] text-slate-500">控價 --</span>;
-        }
-        const colorClass =
-          status === "breakout" ? "text-emerald-400" :
-          status === "breakdown" ? "text-rose-400" : "text-slate-400";
-        return (
-          <span className={`text-[11px] font-medium ${colorClass}`}>
-            控價 ${price}
-          </span>
-        );
       };
 
       return (
@@ -342,7 +386,7 @@
               <div className="flex items-center gap-1.5 flex-wrap">
                 <span className={`w-2 h-2 rounded-full ${isMarketOpen() ? "bg-emerald-400 animate-pulse" : "bg-amber-400"}`}></span>
                 <h1 className="font-bold text-base">台股量化庫存決策</h1>
-                <span className="text-[10px] px-1.5 py-0.5 rounded bg-sky-900/60 text-sky-300 border border-sky-700/50 font-mono">
+                <span className="text-[10px] px-1.5 py-0.5 rounded bg-sky-900/60 text-sky-300 border border-sky-700/50">
                   {APP_VERSION}
                 </span>
                 <span className={`text-[10px] px-1.5 py-0.5 rounded ${marketAbove60 ? "bg-slate-800 text-emerald-400" : "bg-rose-900/50 text-rose-300"}`}>
@@ -454,7 +498,7 @@
                         </div>
                       </div>
 
-                      {/* 原版完整估值指標：綜合評分、預估本益比、安全邊際 */}
+                      {/* 估值指標：綜合評分、預估本益比、安全邊際 */}
                       <div className="grid grid-cols-3 gap-2">
                         <div className="bg-slate-950/80 border border-slate-800/80 rounded-xl p-2.5 text-center">
                           <div className="text-[11px] text-slate-400">綜合評分</div>
@@ -474,12 +518,12 @@
                         </div>
                       </div>
 
-                      {/* 進階客觀數據：法人籌碼、RSI、新聞情緒 */}
-                      <div className="grid grid-cols-3 gap-2 bg-slate-950/50 rounded-xl p-2 text-center">
+                      {/* 進階客觀數據：法人籌碼、RSI、新聞情緒、量比 */}
+                      <div className="grid grid-cols-4 gap-2 bg-slate-950/50 rounded-xl p-2 text-center">
                         <div>
                           <div className="text-[10px] text-slate-400">法人籌碼</div>
                           <div className={`text-xs font-bold ${h.instNet >= 0 ? "text-rose-400" : "text-emerald-400"}`}>
-                            {h.instNet > 0 ? `+${h.instNet}` : h.instNet} 張
+                            {h.instNet > 0 ? `+${h.instNet}` : h.instNet}
                           </div>
                         </div>
                         <div>
@@ -491,6 +535,10 @@
                           <div className={`text-xs font-bold ${h.newsScore >= 0 ? "text-amber-300" : "text-slate-400"}`}>
                             {h.newsScore > 0 ? `+${h.newsScore}` : h.newsScore}
                           </div>
+                        </div>
+                        <div>
+                          <div className="text-[10px] text-slate-400">量價比</div>
+                          <div className="text-xs font-bold text-slate-200">{h.volRatio}x</div>
                         </div>
                       </div>
 
@@ -505,16 +553,18 @@
                         </div>
                       </div>
 
-                      {/* Action & 精簡控價數值 */}
+                      {/* 買賣建議 */}
                       <div className="flex items-center justify-between pt-1 border-t border-slate-800/70">
                         <span className={`text-xs font-medium ${
                           h.actionType === "buy" ? "text-emerald-400" : h.actionType === "sell" ? "text-rose-400" : "text-slate-400"
                         }`}>
                           {h.action}
                         </span>
-                        <div>
-                          {controlKeyValue(h.controlStatus, h.controlPrice)}
-                        </div>
+                        {h.actionType === "buy" && h.suggestedAmt > 0 && (
+                          <span className="text-xs font-semibold text-emerald-300">
+                            建議買進 ${h.suggestedAmt.toLocaleString()}
+                          </span>
+                        )}
                       </div>
                     </div>
                   );
@@ -542,7 +592,9 @@
                       <span className={`px-3 py-1 rounded-xl text-xs font-bold ${
                         h.actionType === "buy" ? "bg-emerald-500/20 text-emerald-300" : "bg-rose-500/20 text-rose-300"
                       }`}>
-                        {h.actionType === "buy" ? `上限 $${singleOrderCap.toLocaleString()}` : "建議分批減碼"}
+                        {h.actionType === "buy"
+                          ? `建議 $${(h.suggestedAmt || singleOrderCap).toLocaleString()}`
+                          : "建議分批減碼"}
                       </span>
                     </div>
                   </div>
@@ -554,8 +606,35 @@
           {/* Tab 3: 追蹤與權重 */}
           {tab === "settings" && (
             <div className="p-4 space-y-4">
+              {/* 四大維度權重設定 */}
               <div className="bg-slate-900 border border-slate-800 rounded-2xl p-4 space-y-3">
-                <h3 className="font-bold text-sm text-sky-300">資金風控與防呆設定</h3>
+                <div className="flex justify-between items-center">
+                  <h3 className="font-bold text-sm text-sky-300">四大維度評分權重</h3>
+                  <span className="text-[11px] text-slate-400">
+                    總和 {weights.basic + weights.chip + weights.tech + weights.news}%
+                  </span>
+                </div>
+                <div>
+                  <label className="text-xs text-slate-400 block mb-1">基本面權重 ({weights.basic}%)</label>
+                  <input type="range" min="0" max="60" step="5" value={weights.basic} onChange={e => setWeights({ ...weights, basic: Number(e.target.value) })} className="w-full" />
+                </div>
+                <div>
+                  <label className="text-xs text-slate-400 block mb-1">籌碼面權重 ({weights.chip}%)</label>
+                  <input type="range" min="0" max="60" step="5" value={weights.chip} onChange={e => setWeights({ ...weights, chip: Number(e.target.value) })} className="w-full" />
+                </div>
+                <div>
+                  <label className="text-xs text-slate-400 block mb-1">技術面權重 ({weights.tech}%)</label>
+                  <input type="range" min="0" max="60" step="5" value={weights.tech} onChange={e => setWeights({ ...weights, tech: Number(e.target.value) })} className="w-full" />
+                </div>
+                <div>
+                  <label className="text-xs text-slate-400 block mb-1">消息面權重 ({weights.news}%)</label>
+                  <input type="range" min="0" max="40" step="5" value={weights.news} onChange={e => setWeights({ ...weights, news: Number(e.target.value) })} className="w-full" />
+                </div>
+              </div>
+
+              {/* 資金風控與移動停利設定 */}
+              <div className="bg-slate-900 border border-slate-800 rounded-2xl p-4 space-y-3">
+                <h3 className="font-bold text-sm text-amber-300">資金風控與移動停利</h3>
                 <div>
                   <label className="text-xs text-slate-400 block mb-1">戰略現金保留水位 ({reservePct}%)</label>
                   <input type="range" min="0" max="30" step="5" value={reservePct} onChange={e => setReservePct(Number(e.target.value))} className="w-full" />
@@ -564,8 +643,23 @@
                   <label className="text-xs text-slate-400 block mb-1">單次最高動用上限 ({maxDeployPct}%)</label>
                   <input type="range" min="20" max="100" step="10" value={maxDeployPct} onChange={e => setMaxDeployPct(Number(e.target.value))} className="w-full" />
                 </div>
+                <div className="grid grid-cols-2 gap-3 pt-1">
+                  <div>
+                    <label className="text-[11px] text-slate-400 block mb-1">個股移動停利回落 %</label>
+                    <input type="number" value={stockStopPct} onChange={e => setStockStopPct(Number(e.target.value) || 10)} className="w-full bg-slate-950 border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs" />
+                  </div>
+                  <div>
+                    <label className="text-[11px] text-slate-400 block mb-1">ETF 移動停利回落 %</label>
+                    <input type="number" value={etfStopPct} onChange={e => setEtfStopPct(Number(e.target.value) || 6)} className="w-full bg-slate-950 border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs" />
+                  </div>
+                </div>
+                <label className="flex items-center gap-2 text-xs text-slate-300 pt-1">
+                  <input type="checkbox" checked={useMarketFilter} onChange={e => setUseMarketFilter(e.target.checked)} />
+                  <span>啟用大盤季線 (60MA) 過濾（破季線買進金額減半）</span>
+                </label>
               </div>
 
+              {/* API 網址 */}
               <div className="bg-slate-900 border border-slate-800 rounded-2xl p-4 space-y-2">
                 <h3 className="font-bold text-sm text-slate-300">Google Apps Script API 網址</h3>
                 <input
@@ -576,12 +670,36 @@
                 />
               </div>
 
-              <div className="bg-slate-900 border border-slate-800 rounded-2xl p-4 space-y-2">
-                <h3 className="font-bold text-sm text-slate-300">管理追蹤標的</h3>
+              {/* 管理追蹤標的（可直接編輯股數、目標%、EPS、合理PE） */}
+              <div className="bg-slate-900 border border-slate-800 rounded-2xl p-4 space-y-3">
+                <div className="flex justify-between items-center">
+                  <h3 className="font-bold text-sm text-slate-300">管理追蹤標的與估值參數</h3>
+                  <button onClick={() => saveToCloud(holdings)} className="text-xs px-2.5 py-1 bg-sky-600 rounded-lg font-medium">儲存至雲端</button>
+                </div>
                 {holdings.map(h => (
-                  <div key={h.code} className="flex items-center justify-between py-2 border-b border-slate-800 last:border-0 text-sm">
-                    <span>{h.code} {h.name}</span>
-                    <button onClick={() => handleDelete(h.code)} className="text-xs text-rose-400 px-2 py-1 bg-rose-500/10 rounded-lg">移除</button>
+                  <div key={h.code} className="p-3 bg-slate-950/60 border border-slate-800 rounded-xl space-y-2">
+                    <div className="flex items-center justify-between">
+                      <span className="font-bold text-sm">{h.code} {h.name}</span>
+                      <button onClick={() => handleDelete(h.code)} className="text-xs text-rose-400 px-2 py-0.5 bg-rose-500/10 rounded-lg">移除</button>
+                    </div>
+                    <div className="grid grid-cols-4 gap-2 text-[11px]">
+                      <div>
+                        <span className="text-slate-400 block">持有股數</span>
+                        <input type="number" value={h.shares} onChange={e => handleUpdateHoldingField(h.code, "shares", e.target.value)} className="w-full bg-slate-900 border border-slate-700 rounded px-1.5 py-1 mt-0.5 text-xs" />
+                      </div>
+                      <div>
+                        <span className="text-slate-400 block">目標 %</span>
+                        <input type="number" value={h.targetPct} onChange={e => handleUpdateHoldingField(h.code, "targetPct", e.target.value)} className="w-full bg-slate-900 border border-slate-700 rounded px-1.5 py-1 mt-0.5 text-xs" />
+                      </div>
+                      <div>
+                        <span className="text-slate-400 block">預估 EPS</span>
+                        <input type="number" value={h.eps} onChange={e => handleUpdateHoldingField(h.code, "eps", e.target.value)} className="w-full bg-slate-900 border border-slate-700 rounded px-1.5 py-1 mt-0.5 text-xs" />
+                      </div>
+                      <div>
+                        <span className="text-slate-400 block">合理 PE</span>
+                        <input type="number" value={h.fairPe} onChange={e => handleUpdateHoldingField(h.code, "fairPe", e.target.value)} className="w-full bg-slate-900 border border-slate-700 rounded px-1.5 py-1 mt-0.5 text-xs" />
+                      </div>
+                    </div>
                   </div>
                 ))}
               </div>
@@ -597,6 +715,7 @@
                 <input type="number" placeholder="持有股數" value={newShares} onChange={e => setNewShares(e.target.value)} className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-sm" />
                 <input type="number" placeholder="目標配置 %" value={newTarget} onChange={e => setNewTarget(e.target.value)} className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-sm" />
                 <input type="number" placeholder="預估 EPS (選填，計算本益比用)" value={newEps} onChange={e => setNewEps(e.target.value)} className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-sm" />
+                <input type="number" placeholder="合理本益比 (預設 20)" value={newFairPe} onChange={e => setNewFairPe(e.target.value)} className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-sm" />
                 <div className="flex gap-2 pt-2">
                   <button onClick={() => setShowAddModal(false)} className="flex-1 py-2 rounded-xl bg-slate-800 text-sm">取消</button>
                   <button onClick={handleAddStock} className="flex-1 py-2 rounded-xl bg-sky-600 text-sm font-semibold">新增並同步</button>
