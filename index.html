@@ -177,7 +177,9 @@
             fcfScore: Number(h.fcfScore) >= 1 ? Number(h.fcfScore) : 4,
             yoyGrowth: typeof h.yoyGrowth === 'number' && !Number.isNaN(h.yoyGrowth) ? h.yoyGrowth : 15,
             bollingerPctB: typeof h.bollingerPctB === 'number' && !Number.isNaN(h.bollingerPctB) ? h.bollingerPctB : 0.4,
-            rsi14: typeof h.rsi14 === 'number' && !Number.isNaN(h.rsi14) ? h.rsi14 : 50,
+            kdjK: typeof h.kdjK === 'number' && !Number.isNaN(h.kdjK) ? h.kdjK : 50,
+            kdjD: typeof h.kdjD === 'number' && !Number.isNaN(h.kdjD) ? h.kdjD : 50,
+            kdjJ: typeof h.kdjJ === 'number' && !Number.isNaN(h.kdjJ) ? h.kdjJ : 50,
             klinePattern: String(h.klinePattern || '平盤整理'),
             klineScore: typeof h.klineScore === 'number' && !Number.isNaN(h.klineScore) ? h.klineScore : 0,
             supportLevel: Number(h.supportLevel) > 0 ? Number(h.supportLevel) : 0,
@@ -431,7 +433,9 @@
                   fcfScore: existing?.fcfScore ?? preset?.fcfScore ?? 4,
                   yoyGrowth: existing?.yoyGrowth ?? preset?.yoyGrowth ?? 15,
                   bollingerPctB: typeof row.bollingerPctB === 'number' ? row.bollingerPctB : (existing?.bollingerPctB ?? 0.4),
-                  rsi14: typeof row.rsi14 === 'number' ? row.rsi14 : (existing?.rsi14 ?? 50),
+                  kdjK: typeof row.kdjK === 'number' ? row.kdjK : (existing?.kdjK ?? 50),
+                  kdjD: typeof row.kdjD === 'number' ? row.kdjD : (existing?.kdjD ?? 50),
+                  kdjJ: typeof row.kdjJ === 'number' ? row.kdjJ : (existing?.kdjJ ?? 50),
                   klinePattern: row.klinePattern || existing?.klinePattern || '平盤整理',
                   klineScore: typeof row.klineScore === 'number' ? row.klineScore : (existing?.klineScore ?? 0),
                   supportLevel: Number(row.supportLevel) > 0 ? Number(row.supportLevel) : (existing?.supportLevel ?? 0),
@@ -447,7 +451,7 @@
               setHoldings(nextHoldings);
               setFlashMap(nextFlash);
               setLastUpdatedTime(new Date().toLocaleTimeString('zh-TW', { hour12: false }));
-              if (manual) showToast('已同步報價、EPS共識、K線/布林/RSI 與新聞情緒');
+              if (manual) showToast('已同步報價、EPS共識、K線/布林/KDJ 與新聞情緒');
               setTimeout(() => setFlashMap({}), 900);
             } else if (manual) {
               showToast('雲端同步逾時，已保留既有資料');
@@ -498,7 +502,9 @@
           const safePrice = Number(h.price) > 0 ? Number(h.price) : 100;
           const safeShares = Number(h.shares) >= 0 ? Number(h.shares) : 0;
           const safePctB = typeof h.bollingerPctB === 'number' ? h.bollingerPctB : 0.4;
-          const rsi14 = typeof h.rsi14 === 'number' ? h.rsi14 : 50;
+          const kdjK = typeof h.kdjK === 'number' ? h.kdjK : 50;
+          const kdjD = typeof h.kdjD === 'number' ? h.kdjD : 50;
+          const kdjJ = typeof h.kdjJ === 'number' ? h.kdjJ : 50;
           const klinePattern = String(h.klinePattern || '平盤整理');
           const klineScore = typeof h.klineScore === 'number' ? h.klineScore : 0;
           const srStatus = String(h.srStatus || '區間震盪');
@@ -529,12 +535,14 @@
           const growthNorm = Math.max(20, Math.min(100, 50 + (h.yoyGrowth || 0) * 1.6));
           const fundScore = (valScore * 0.45 + fcfNorm * 0.3 + growthNorm * 0.25);
 
-          // 技術面：布林 %B + RSI(14) + K線型態
+          // 技術面：布林 %B + KDJ(9,3,3) + K線型態 + 支撐壓力
           let techScore = 60;
           if (safePctB <= 0.25) techScore += 18;
           else if (safePctB >= 0.85) techScore -= 20;
-          if (rsi14 <= 30) techScore += 15;
-          else if (rsi14 >= 80) techScore -= 22;
+          if (kdjK < 25 && kdjK > kdjD) techScore += 15;
+          if (kdjJ < 0) techScore += 5;
+          if (kdjK > 80 && kdjK < kdjD) techScore -= 18;
+          if (kdjJ > 100) techScore -= 6;
           techScore += Math.max(-15, Math.min(15, klineScore));
           techScore += Math.max(-10, Math.min(10, srScore));
           techScore = Math.max(15, Math.min(100, techScore));
@@ -562,7 +570,8 @@
             marketVal > 0 &&
             (hitTrailingStop ||
               safePctB >= 0.92 ||
-              rsi14 >= 82 ||
+              (kdjK >= 85 && kdjK < kdjD) ||
+              kdjJ >= 105 ||
               (safePctB >= 0.85 && klineScore <= -10));
 
           if (shouldTrimSell) {
@@ -576,9 +585,9 @@
                 ? `觸發移動停利・建議減碼 ${trimPctOfPosition}%`
                 : `高檔過熱/K線轉弱・建議減碼 ${trimPctOfPosition}%`;
             }
-          } else if (score < minScore || rsi14 >= 78) {
+          } else if (score < minScore || kdjK >= 82) {
             actionType = 'hold';
-            actionLabel = rsi14 >= 78 ? 'RSI 過熱・暫停買進' : '綜合評分未達門檻・觀望';
+            actionLabel = kdjK >= 82 ? 'KDJ 過熱・暫停買進' : '綜合評分未達門檻・觀望';
           } else {
             const strengthFactor = Math.max(0.4, Math.min(1.6, (score / 70) * (1 + safetyMarginPct / 120)));
             let baseAllocationPct = Math.max(2, Math.min(20, strengthFactor * 8));
@@ -594,7 +603,9 @@
             shares: safeShares,
             peakPrice,
             bollingerPctB: safePctB,
-            rsi14,
+            kdjK,
+            kdjD,
+            kdjJ,
             klinePattern,
             klineScore,
             srStatus,
@@ -714,7 +725,9 @@
           fcfScore: preset?.fcfScore ?? 4,
           yoyGrowth: preset?.yoyGrowth ?? 15,
           bollingerPctB: preset?.bollingerPctB ?? 0.4,
-          rsi14: 50,
+          kdjK: 50,
+          kdjD: 50,
+          kdjJ: 50,
           klinePattern: '平盤整理',
           klineScore: 0,
           newsScore: 0,
@@ -921,9 +934,9 @@
                             </div>
                           </div>
                           <div className="bg-slate-50 dark:bg-slate-900/70 rounded-xl py-1.5 px-1">
-                            <div className="text-[10px] text-slate-500 dark:text-slate-400">RSI(14)</div>
-                            <div className={`font-mono font-bold text-xs ${item.rsi14 <= 30 ? 'text-emerald-500' : item.rsi14 >= 75 ? 'text-rose-500' : 'text-slate-700 dark:text-slate-200'}`}>
-                              {item.rsi14}
+                            <div className="text-[10px] text-slate-500 dark:text-slate-400">KDJ(9,3,3)</div>
+                            <div className={`font-mono font-bold text-xs ${item.kdjK <= 25 ? 'text-emerald-500' : item.kdjK >= 80 ? 'text-rose-500' : 'text-slate-700 dark:text-slate-200'}`}>
+                              {Math.round(item.kdjK)}/{Math.round(item.kdjD)}
                             </div>
                           </div>
                           <div className="bg-slate-50 dark:bg-slate-900/70 rounded-xl py-1.5 px-1">
@@ -981,7 +994,7 @@
                           <div>
                             <div className="font-mono font-bold text-sm text-slate-900 dark:text-white">{b.ticker} {b.name}</div>
                             <div className="text-xs text-slate-500 dark:text-slate-400 font-mono mt-0.5">
-                              總分 {b.score.toFixed(0)} ・ {b.klinePattern} ・ RSI {b.rsi14}
+                              總分 {b.score.toFixed(0)} ・ {b.klinePattern} ・ K/D {Math.round(b.kdjK)}/{Math.round(b.kdjD)}
                             </div>
                           </div>
                           <div className="text-right">
@@ -1008,7 +1021,7 @@
                           <div>
                             <div className="font-mono font-bold text-sm text-slate-900 dark:text-white">{t.ticker} {t.name}</div>
                             <div className="text-xs text-slate-500 dark:text-slate-400 font-mono mt-0.5">
-                              {t.hitTrailingStop ? '觸發移動停利' : `過熱 %B ${t.bollingerPctB.toFixed(2)} / RSI ${t.rsi14}`}
+                              {t.hitTrailingStop ? '觸發移動停利' : `過熱 %B ${t.bollingerPctB.toFixed(2)} / K/D ${Math.round(t.kdjK)}/${Math.round(t.kdjD)}`}
                             </div>
                           </div>
                           <div className="text-right">
@@ -1101,8 +1114,8 @@
                         以市場預估EPS計算預估PE安全邊際(45%) + 自由現金流評級(30%) + 營收成長(25%)。若無市場預估則自動以目前EPS替代。
                       </div>
                       <div>
-                        <strong className="text-emerald-500 dark:text-emerald-300">2. 技術面 (布林%B / RSI14 / K線 / 支撐壓力)：</strong>
-                        基準60分；%B≤0.25(+18)、%B≥0.85(-20)；RSI≤30(+15)、RSI≥80(-22)；K線型態(±10)；近20日支撐壓力（回測支撐/突破前高 +8，遇壓 -6，跌破支撐 -10）。
+                        <strong className="text-emerald-500 dark:text-emerald-300">2. 技術面 (布林%B / KDJ / K線 / 支撐壓力)：</strong>
+                        基準60分；%B≤0.25(+18)、%B≥0.85(-20)；KDJ(K<25金叉 +15, J<0 +5；K>80死叉 -18, J>100 -6)；K線型態(±10)；近20日支撐壓力（回測支撐/突破前高 +8，遇壓 -6，跌破支撐 -10）。
                       </div>
                       <div>
                         <strong className="text-amber-500 dark:text-amber-300">3. 消息面 (近7日新聞情緒)：</strong>
@@ -1113,7 +1126,7 @@
 
                   {[
                     { key: 'fundamental', label: '基本面 (預估EPS/FCF/成長)', color: 'accent-blue-500 text-sky-400' },
-                    { key: 'tech', label: '技術面 (布林/RSI/K線)', color: 'accent-emerald-500 text-emerald-400' },
+                    { key: 'tech', label: '技術面 (布林/KDJ/K線)', color: 'accent-emerald-500 text-emerald-400' },
                     { key: 'news', label: '消息面 (近7日新聞情緒)', color: 'accent-amber-500 text-amber-400' }
                   ].map((w) => (
                     <div key={w.key}>
