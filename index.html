@@ -89,7 +89,7 @@
     const { useState, useEffect, useMemo, useRef, useCallback } = React;
 
     const STORAGE_KEY = 'tw_quant_iphone_pwa_v2';
-    const APP_VERSION = 'v3.3';
+    const APP_VERSION = 'v3.5';
     const DEFAULT_GAS_URL = 'https://script.google.com/macros/s/AKfycbyX61H_eb-_R3HIbTNktHpTNm9-uN4_K3IsQhty3XfDXXkKiHhBYObkx2ztTKkVwuiwgA/exec';
 
     function normalizeTicker(raw) {
@@ -175,8 +175,8 @@
             currentEps: Number(h.currentEps) > 0 ? Number(h.currentEps) : (Number(h.estEpsOrDiv) > 0 ? Number(h.estEpsOrDiv) : 5),
             estEpsOrDiv: Number(h.estEpsOrDiv) > 0 ? Number(h.estEpsOrDiv) : 5,
             fairPeOrYield: Number(h.fairPeOrYield) > 0 ? Number(h.fairPeOrYield) : 15,
-            fcfScore: Number(h.fcfScore) >= 1 ? Number(h.fcfScore) : 4,
-            yoyGrowth: typeof h.yoyGrowth === 'number' && !Number.isNaN(h.yoyGrowth) ? h.yoyGrowth : 15,
+            fcfScore: typeof h.fcfScore === 'number' && !Number.isNaN(h.fcfScore) ? h.fcfScore : 2.5,
+            yoyGrowth: typeof h.yoyGrowth === 'number' && !Number.isNaN(h.yoyGrowth) ? h.yoyGrowth : 0,
             bollingerPctB: typeof h.bollingerPctB === 'number' && !Number.isNaN(h.bollingerPctB) ? h.bollingerPctB : 0.4,
             kdjK: typeof h.kdjK === 'number' && !Number.isNaN(h.kdjK) ? h.kdjK : 50,
             kdjD: typeof h.kdjD === 'number' && !Number.isNaN(h.kdjD) ? h.kdjD : 50,
@@ -435,8 +435,8 @@
                   currentEps: curEps,
                   estEpsOrDiv: estEps,
                   fairPeOrYield: existing?.fairPeOrYield ?? preset?.fairPeOrYield ?? (code.startsWith('00') ? 5 : 16),
-                  fcfScore: existing?.fcfScore ?? preset?.fcfScore ?? 4,
-                  yoyGrowth: existing?.yoyGrowth ?? preset?.yoyGrowth ?? 15,
+                  fcfScore: typeof row.fcfScore === 'number' ? row.fcfScore : (existing?.fcfScore ?? 2.5),
+                  yoyGrowth: typeof row.yoyGrowth === 'number' ? row.yoyGrowth : (existing?.yoyGrowth ?? 0),
                   bollingerPctB: typeof row.bollingerPctB === 'number' ? row.bollingerPctB : (existing?.bollingerPctB ?? 0.4),
                   kdjK: typeof row.kdjK === 'number' ? row.kdjK : (existing?.kdjK ?? 50),
                   kdjD: typeof row.kdjD === 'number' ? row.kdjD : (existing?.kdjD ?? 50),
@@ -535,13 +535,13 @@
             const safeTargetYield = h.fairPeOrYield > 0 ? h.fairPeOrYield : 5;
             safetyMarginPct = ((metricVal - safeTargetYield) / safeTargetYield) * 100;
           }
-          const valScore = Math.max(20, Math.min(100, 70 + safetyMarginPct * 1.5));
-          const fcfNorm = Math.max(20, Math.min(100, (h.fcfScore || 4) * 20));
-          const growthNorm = Math.max(20, Math.min(100, 50 + (h.yoyGrowth || 0) * 1.6));
+          const valScore = Math.max(0, Math.min(100, 50 + safetyMarginPct * 1.5));
+          const fcfNorm = Math.max(0, Math.min(100, (h.fcfScore ?? 2.5) * 20));
+          const growthNorm = Math.max(0, Math.min(100, 50 + (h.yoyGrowth ?? 0) * 1.6));
           const fundScore = (valScore * 0.45 + fcfNorm * 0.3 + growthNorm * 0.25);
 
           // 技術面：布林 %B + KDJ(9,3,3) + K線型態 + 支撐壓力
-          let techScore = 60;
+          let techScore = 50;
           if (safePctB <= 0.25) techScore += 18;
           else if (safePctB >= 0.85) techScore -= 20;
           if (kdjK < 25 && kdjK > kdjD) techScore += 15;
@@ -550,9 +550,9 @@
           if (kdjJ > 100) techScore -= 6;
           techScore += Math.max(-15, Math.min(15, klineScore));
           techScore += Math.max(-10, Math.min(10, srScore));
-          techScore = Math.max(15, Math.min(100, techScore));
+          techScore = Math.max(0, Math.min(100, techScore));
 
-          let newsScoreNorm = Math.max(15, Math.min(100, 50 + newsScore * 0.5));
+          let newsScoreNorm = Math.max(0, Math.min(100, 50 + newsScore * 0.5));
           let newsTag = newsScore > 15 ? '新聞偏多' : newsScore < -15 ? '新聞偏空' : '消息中性';
           if (newsScore > 20 && safePctB > 0.85) {
             newsScoreNorm = 35;
@@ -1129,11 +1129,11 @@
                       </div>
                       <div>
                         <strong className="text-emerald-500 dark:text-emerald-300">2. 技術面 (布林%B / KDJ / K線 / 支撐壓力)：</strong>
-                        基準60分；%B≤0.25(+18)、%B≥0.85(-20)；KDJ(K&lt;25金叉 +15, J&lt;0 +5；K&gt;80死叉 -18, J&gt;100 -6)；K線型態(±10)；近20日支撐壓力（回測支撐/突破前高 +8，遇壓 -6，跌破支撐 -10）。
+                        基準50分；%B≤0.25(+18)、%B≥0.85(-20)；KDJ(K&lt;25金叉 +15, J&lt;0 +5；K&gt;80死叉 -18, J&gt;100 -6)；K線型態(±10)；近20日支撐壓力（回測支撐/突破前高 +8，遇壓 -6，跌破支撐 -10）。
                       </div>
                       <div>
                         <strong className="text-amber-500 dark:text-amber-300">3. 消息面 (近7日新聞情緒)：</strong>
-                        50 + 新聞分數×0.5（限15~100分）；若新聞偏多(&gt;20)但%B&gt;0.85，強制降為35分（利多出盡警戒）。
+                        50 + 新聞分數×0.5（限0~100分）；若新聞偏多(&gt;20)但%B&gt;0.85，強制降為35分（利多出盡警戒）。
                       </div>
                     </div>
                   )}
