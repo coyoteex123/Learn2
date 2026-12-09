@@ -89,7 +89,7 @@
     const { useState, useEffect, useMemo, useRef, useCallback } = React;
 
     const STORAGE_KEY = 'tw_quant_iphone_pwa_v2';
-    const APP_VERSION = 'v3.1';
+    const APP_VERSION = 'v3.2';
     const DEFAULT_GAS_URL = 'https://script.google.com/macros/s/AKfycbyX61H_eb-_R3HIbTNktHpTNm9-uN4_K3IsQhty3XfDXXkKiHhBYObkx2ztTKkVwuiwgA/exec';
 
     function normalizeTicker(raw) {
@@ -131,7 +131,7 @@
     }
 
     const PRESET_DB = {
-      '2330': { ticker: '2330', name: '台積電', type: 'stock', price: 1065, prevClose: 1054, currentEps: 45.2, estEpsOrDiv: 58.0, fairPeOrYield: 22.0, fcfScore: 5, yoyGrowth: 32.5, bollingerPctB: 0.42 },
+      '2330': { ticker: '2330', name: '台積電', type: 'stock', price: 2120, prevClose: 2120, currentEps: 78.8, estEpsOrDiv: 95.0, fairPeOrYield: 22.0, fcfScore: 5, yoyGrowth: 32.5, bollingerPctB: 0.42 },
       '00981A': { ticker: '00981A', name: '主動統一台股增長', type: 'etf', price: 21.24, prevClose: 21.3, currentEps: 0.62, estEpsOrDiv: 0.62, fairPeOrYield: 5.0, fcfScore: 4, yoyGrowth: 24.0, bollingerPctB: 0.22 },
       '0050': { ticker: '0050', name: '元大台灣50', type: 'etf', price: 196.5, prevClose: 195.6, currentEps: 6.8, estEpsOrDiv: 6.8, fairPeOrYield: 3.5, fcfScore: 5, yoyGrowth: 18.5, bollingerPctB: 0.36 },
       '2317': { ticker: '2317', name: '鴻海', type: 'stock', price: 214.0, prevClose: 211.5, currentEps: 11.5, estEpsOrDiv: 14.8, fairPeOrYield: 16.0, fcfScore: 4, yoyGrowth: 21.0, bollingerPctB: 0.28 },
@@ -905,10 +905,10 @@
                       >
                         <div className="flex items-start justify-between gap-2">
                           <div>
-                            <div className="flex items-center gap-2">
-                              <span className="font-mono font-extrabold text-lg text-slate-900 dark:text-white">{item.ticker}</span>
-                              <span className="text-sm font-bold text-slate-700 dark:text-slate-200">{item.name}</span>
-                              <span className="text-[10px] px-2 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-700 font-semibold">
+                            <div className="flex items-center gap-1.5">
+                              <span className="font-mono font-extrabold text-sm text-slate-900 dark:text-white">{item.ticker}</span>
+                              <span className="text-xs font-bold text-slate-700 dark:text-slate-200 truncate max-w-[130px]">{item.name}</span>
+                              <span className="text-[9px] px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-700 font-semibold shrink-0">
                                 {item.type === 'stock' ? '個股' : 'ETF'}
                               </span>
                             </div>
@@ -939,10 +939,19 @@
                             </div>
                           </div>
                           <div className="bg-slate-50 dark:bg-slate-900/70 rounded-xl py-1.5 px-1">
-                            <div className="text-[10px] text-slate-500 dark:text-slate-400">KDJ(9,3,3)</div>
-                            <div className={`font-mono font-bold text-xs ${item.kdjK <= 25 ? 'text-emerald-500' : item.kdjK >= 80 ? 'text-rose-500' : 'text-slate-700 dark:text-slate-200'}`}>
-                              {Math.round(item.kdjK)}/{Math.round(item.kdjD)}
+                            <div className="text-[10px] text-slate-500 dark:text-slate-400">KDJ狀態</div>
+                            <div className={`font-bold text-[11px] leading-tight ${
+                              item.kdjK <= 25 ? 'text-emerald-500' :
+                              item.kdjK >= 80 ? 'text-rose-500' :
+                              item.kdjK > item.kdjD ? 'text-sky-400' : 'text-amber-400'
+                            }`}>
+                              {item.kdjK <= 25 && item.kdjK > item.kdjD ? '低檔金叉' :
+                               item.kdjK <= 25 ? '超賣低檔' :
+                               item.kdjK >= 80 && item.kdjK < item.kdjD ? '高檔死叉' :
+                               item.kdjK >= 80 ? '高檔過熱' :
+                               item.kdjK > item.kdjD ? '偏多向上' : '偏空向下'}
                             </div>
+                            <div className="font-mono text-[9px] text-slate-400">K{Math.round(item.kdjK)} D{Math.round(item.kdjD)}</div>
                           </div>
                           <div className="bg-slate-50 dark:bg-slate-900/70 rounded-xl py-1.5 px-1">
                             <div className="text-[10px] text-slate-500 dark:text-slate-400">新聞情緒</div>
@@ -1239,6 +1248,14 @@
                   <label className="space-y-1">
                     <span className="text-slate-500">目標配置 %</span>
                     <input type="number" step="1" min="0" max="100" value={editingItem.targetPct} onChange={(e) => updateHoldingField(editingItem.id, 'targetPct', Math.max(0, Math.min(100, Number(e.target.value))))} className="w-full min-h-[44px] px-3 rounded-xl bg-slate-100 dark:bg-slate-900 border border-iosLine font-mono font-bold" />
+                  </label>
+                  <label className="space-y-1">
+                    <span className="text-slate-500">{editingItem.type === 'stock' ? '目前 EPS' : '目前配息'}</span>
+                    <input type="number" step="0.1" min="0" value={editingItem.currentEps} onChange={(e) => updateHoldingField(editingItem.id, 'currentEps', Math.max(0, Number(e.target.value)))} className="w-full min-h-[44px] px-3 rounded-xl bg-slate-100 dark:bg-slate-900 border border-iosLine font-mono font-bold" />
+                  </label>
+                  <label className="space-y-1">
+                    <span className="text-slate-500">{editingItem.type === 'stock' ? '預估 EPS' : '預估配息'}</span>
+                    <input type="number" step="0.1" min="0" value={editingItem.estEpsOrDiv} onChange={(e) => updateHoldingField(editingItem.id, 'estEpsOrDiv', Math.max(0, Number(e.target.value)))} className="w-full min-h-[44px] px-3 rounded-xl bg-slate-100 dark:bg-slate-900 border border-iosLine font-mono font-bold" />
                   </label>
                 </div>
 
