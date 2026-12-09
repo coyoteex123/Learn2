@@ -310,8 +310,7 @@
         Array.isArray(saved?.holdings) ? saved.holdings : INITIAL_HOLDINGS
       );
       const [gasVersion, setGasVersion] = useState(() => saved?.gasVersion || '未知');
-      const [gasVersion,
-              marketInfo, setMarketInfo] = useState(() =>
+      const [marketInfo, setMarketInfo] = useState(() =>
         saved?.marketInfo || { status: 'neutral', price: 0, ma60: 0 }
       );
       const [weights, setWeights] = useState(() => ({
@@ -383,6 +382,7 @@
               maxDeployPct,
               cashReservePct,
               holdings,
+              gasVersion,
               marketInfo,
               weights,
               minScore,
