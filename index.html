@@ -180,6 +180,10 @@
             rsi14: typeof h.rsi14 === 'number' && !Number.isNaN(h.rsi14) ? h.rsi14 : 50,
             klinePattern: String(h.klinePattern || '平盤整理'),
             klineScore: typeof h.klineScore === 'number' && !Number.isNaN(h.klineScore) ? h.klineScore : 0,
+            supportLevel: Number(h.supportLevel) > 0 ? Number(h.supportLevel) : 0,
+            resistanceLevel: Number(h.resistanceLevel) > 0 ? Number(h.resistanceLevel) : 0,
+            srStatus: String(h.srStatus || '區間震盪'),
+            srScore: typeof h.srScore === 'number' && !Number.isNaN(h.srScore) ? h.srScore : 0,
             newsScore: typeof h.newsScore === 'number' && !Number.isNaN(h.newsScore) ? h.newsScore : 0,
             newsTitle: String(h.newsTitle || '')
           };
@@ -430,6 +434,10 @@
                   rsi14: typeof row.rsi14 === 'number' ? row.rsi14 : (existing?.rsi14 ?? 50),
                   klinePattern: row.klinePattern || existing?.klinePattern || '平盤整理',
                   klineScore: typeof row.klineScore === 'number' ? row.klineScore : (existing?.klineScore ?? 0),
+                  supportLevel: Number(row.supportLevel) > 0 ? Number(row.supportLevel) : (existing?.supportLevel ?? 0),
+                  resistanceLevel: Number(row.resistanceLevel) > 0 ? Number(row.resistanceLevel) : (existing?.resistanceLevel ?? 0),
+                  srStatus: row.srStatus || existing?.srStatus || '區間震盪',
+                  srScore: typeof row.srScore === 'number' ? row.srScore : (existing?.srScore ?? 0),
                   newsScore: typeof row.newsScore === 'number' ? row.newsScore : (existing?.newsScore ?? 0),
                   newsTitle: row.newsTitle || existing?.newsTitle || '',
                   shares: typeof row.shares === 'number' ? row.shares : (existing?.shares ?? 0),
@@ -493,6 +501,8 @@
           const rsi14 = typeof h.rsi14 === 'number' ? h.rsi14 : 50;
           const klinePattern = String(h.klinePattern || '平盤整理');
           const klineScore = typeof h.klineScore === 'number' ? h.klineScore : 0;
+          const srStatus = String(h.srStatus || '區間震盪');
+          const srScore = typeof h.srScore === 'number' ? h.srScore : 0;
           const newsScore = typeof h.newsScore === 'number' ? h.newsScore : 0;
           const peakPrice = Math.max(safePrice, Number(h.peakPrice) || safePrice);
 
@@ -526,6 +536,7 @@
           if (rsi14 <= 30) techScore += 15;
           else if (rsi14 >= 80) techScore -= 22;
           techScore += Math.max(-15, Math.min(15, klineScore));
+          techScore += Math.max(-10, Math.min(10, srScore));
           techScore = Math.max(15, Math.min(100, techScore));
 
           let newsScoreNorm = Math.max(15, Math.min(100, 50 + newsScore * 0.5));
@@ -586,6 +597,8 @@
             rsi14,
             klinePattern,
             klineScore,
+            srStatus,
+            srScore,
             newsScore,
             newsTag,
             marketVal,
@@ -926,7 +939,7 @@
                             {item.actionLabel}
                           </span>
                           <span className="font-mono font-semibold text-indigo-500 dark:text-indigo-300">
-                            %B {Math.round(pctBPercent)}%・{item.klinePattern}
+                            %B {Math.round(pctBPercent)}%・{item.klinePattern}・{item.srStatus}
                           </span>
                         </div>
                       </div>
@@ -1088,8 +1101,8 @@
                         以市場預估EPS計算預估PE安全邊際(45%) + 自由現金流評級(30%) + 營收成長(25%)。若無市場預估則自動以目前EPS替代。
                       </div>
                       <div>
-                        <strong className="text-emerald-500 dark:text-emerald-300">2. 技術面 (布林%B / RSI14 / K線型態)：</strong>
-                        基準60分；%B≤0.25(+18)、%B≥0.85(-20)；RSI≤30(+15)、RSI≥80(-22)；K線型態加減分（長下影線/紅K支撐 +5~+12，長上影線/黑K吞噬 -5~-12）。
+                        <strong className="text-emerald-500 dark:text-emerald-300">2. 技術面 (布林%B / RSI14 / K線 / 支撐壓力)：</strong>
+                        基準60分；%B≤0.25(+18)、%B≥0.85(-20)；RSI≤30(+15)、RSI≥80(-22)；K線型態(±10)；近20日支撐壓力（回測支撐/突破前高 +8，遇壓 -6，跌破支撐 -10）。
                       </div>
                       <div>
                         <strong className="text-amber-500 dark:text-amber-300">3. 消息面 (近7日新聞情緒)：</strong>
@@ -1213,9 +1226,10 @@
 
                 <div className="grid grid-cols-2 gap-2 text-xs pt-2 border-t border-iosLine">
                   <div className="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-900/70">基本面：{editingItem.fundScore.toFixed(0)}分</div>
-                  <div className="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-900/70">技術面：{editingItem.techScore.toFixed(0)}分 ({editingItem.klinePattern})</div>
+                  <div className="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-900/70">技術面：{editingItem.techScore.toFixed(0)}分 ({editingItem.klinePattern}・{editingItem.srStatus})</div>
                   <div className="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-900/70">消息面：{editingItem.newsScoreNorm.toFixed(0)}分 ({editingItem.newsTag})</div>
                   <div className="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-900/70">{editingItem.type === 'stock' ? `EPS：現 ${Number(editingItem.currentEps).toFixed(1)} / 預估 ${Number(editingItem.estEpsOrDiv).toFixed(1)}` : `配息：${Number(editingItem.estEpsOrDiv).toFixed(2)}`}</div>
+                  <div className="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-900/70 col-span-2">近20日支撐 / 壓力：${editingItem.supportLevel || '-'} / ${editingItem.resistanceLevel || '-'}</div>
                   <div className="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-900/70 col-span-2">波段高點：${editingItem.peakPrice} (移動停利觸發線：${(editingItem.peakPrice * (editingItem.type === 'stock' ? 0.9 : 0.94)).toFixed(2)})</div>
                 </div>
 
