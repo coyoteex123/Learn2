@@ -89,6 +89,7 @@
     const { useState, useEffect, useMemo, useRef, useCallback } = React;
 
     const STORAGE_KEY = 'tw_quant_iphone_pwa_v2';
+    const APP_VERSION = 'v3.1';
     const DEFAULT_GAS_URL = 'https://script.google.com/macros/s/AKfycbyX61H_eb-_R3HIbTNktHpTNm9-uN4_K3IsQhty3XfDXXkKiHhBYObkx2ztTKkVwuiwgA/exec';
 
     function normalizeTicker(raw) {
@@ -231,7 +232,8 @@
         if (json && json.ok && Array.isArray(json.holdings)) {
           return {
             holdings: json.holdings.map((h) => ({ ...h, ticker: normalizeTicker(h.ticker) })),
-            market: json.market || { status: 'neutral', price: 0, ma60: 0 }
+            market: json.market || { status: 'neutral', price: 0, ma60: 0 },
+            version: json.version || '舊版(未含版號)'
           };
         }
         return null;
@@ -307,7 +309,9 @@
       const [holdings, setHoldings] = useState(() =>
         Array.isArray(saved?.holdings) ? saved.holdings : INITIAL_HOLDINGS
       );
-      const [marketInfo, setMarketInfo] = useState(() =>
+      const [gasVersion, setGasVersion] = useState(() => saved?.gasVersion || '未知');
+      const [gasVersion,
+              marketInfo, setMarketInfo] = useState(() =>
         saved?.marketInfo || { status: 'neutral', price: 0, ma60: 0 }
       );
       const [weights, setWeights] = useState(() => ({
@@ -405,6 +409,7 @@
             const gasRes = await fetchGasSync(sheetSourceUrl);
             if (gasRes && Array.isArray(gasRes.holdings)) {
               if (gasRes.market) setMarketInfo(gasRes.market);
+              if (gasRes.version) setGasVersion(gasRes.version);
               const nextFlash = {};
               const nextHoldings = gasRes.holdings.map((row) => {
                 const code = normalizeTicker(row.ticker);
@@ -795,7 +800,7 @@
                 {trackInterval > 0
                   ? (marketOpen ? `自動同步 ${trackInterval}s (${countdown}s)` : '已收盤・暫停自動同步')
                   : '手動模式'}
-                {lastUpdatedTime ? `・${lastUpdatedTime}` : ''}
+                {lastUpdatedTime ? `・${lastUpdatedTime}` : ''}・前端 {APP_VERSION} / 後端 {gasVersion}
               </p>
             </div>
             <button
