@@ -89,7 +89,7 @@
     const { useState, useEffect, useMemo, useRef, useCallback } = React;
 
     const STORAGE_KEY = 'tw_quant_iphone_pwa_v2';
-    const APP_VERSION = 'v3.2';
+    const APP_VERSION = 'v3.3';
     const DEFAULT_GAS_URL = 'https://script.google.com/macros/s/AKfycbyX61H_eb-_R3HIbTNktHpTNm9-uN4_K3IsQhty3XfDXXkKiHhBYObkx2ztTKkVwuiwgA/exec';
 
     function normalizeTicker(raw) {
@@ -1248,14 +1248,6 @@
                   <label className="space-y-1">
                     <span className="text-slate-500">目標配置 %</span>
                     <input type="number" step="1" min="0" max="100" value={editingItem.targetPct} onChange={(e) => updateHoldingField(editingItem.id, 'targetPct', Math.max(0, Math.min(100, Number(e.target.value))))} className="w-full min-h-[44px] px-3 rounded-xl bg-slate-100 dark:bg-slate-900 border border-iosLine font-mono font-bold" />
-                  </label>
-                  <label className="space-y-1">
-                    <span className="text-slate-500">{editingItem.type === 'stock' ? '目前 EPS' : '目前配息'}</span>
-                    <input type="number" step="0.1" min="0" value={editingItem.currentEps} onChange={(e) => updateHoldingField(editingItem.id, 'currentEps', Math.max(0, Number(e.target.value)))} className="w-full min-h-[44px] px-3 rounded-xl bg-slate-100 dark:bg-slate-900 border border-iosLine font-mono font-bold" />
-                  </label>
-                  <label className="space-y-1">
-                    <span className="text-slate-500">{editingItem.type === 'stock' ? '預估 EPS' : '預估配息'}</span>
-                    <input type="number" step="0.1" min="0" value={editingItem.estEpsOrDiv} onChange={(e) => updateHoldingField(editingItem.id, 'estEpsOrDiv', Math.max(0, Number(e.target.value)))} className="w-full min-h-[44px] px-3 rounded-xl bg-slate-100 dark:bg-slate-900 border border-iosLine font-mono font-bold" />
                   </label>
                 </div>
 
