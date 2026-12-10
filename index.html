@@ -89,7 +89,7 @@
     const { useState, useEffect, useMemo, useRef, useCallback } = React;
 
     const STORAGE_KEY = 'tw_quant_iphone_pwa_v2';
-    const APP_VERSION = 'v3.6';
+    const APP_VERSION = 'v3.7';
     const DEFAULT_GAS_URL = 'https://script.google.com/macros/s/AKfycbyX61H_eb-_R3HIbTNktHpTNm9-uN4_K3IsQhty3XfDXXkKiHhBYObkx2ztTKkVwuiwgA/exec';
 
     function normalizeTicker(raw) {
@@ -314,9 +314,9 @@
         saved?.marketInfo || { status: 'neutral', price: 0, ma60: 0 }
       );
       const [weights, setWeights] = useState(() => ({
-        fundamental: saved?.weights?.fundamental ?? 45,
+        fundamental: saved?.weights?.fundamental ?? 55,
         tech: saved?.weights?.tech ?? 35,
-        news: saved?.weights?.news ?? 20
+        news: saved?.weights?.news ?? 10
       }));
       const [minScore, setMinScore] = useState(() =>
         typeof saved?.minScore === 'number' ? saved.minScore : 55
@@ -497,9 +497,9 @@
       const analyzed = useMemo(() => {
         const totalMarketVal = holdings.reduce((sum, h) => sum + (h.price || 0) * (h.shares || 0), 0);
         const totalAssets = totalMarketVal + idleCash;
-        const wFund = weights.fundamental ?? 45;
+        const wFund = weights.fundamental ?? 55;
         const wTech = weights.tech ?? 35;
-        const wNews = weights.news ?? 20;
+        const wNews = weights.news ?? 10;
         const wSum = wFund + wTech + wNews || 100;
         const isBearMarket = marketInfo?.status === 'bear';
 
@@ -571,7 +571,13 @@
           let actionLabel = '觀望・續抱';
           let desiredBuyAmount = 0;
 
-          const shouldTrimSell =
+          const targetPct = Number(h.targetPct) || 0;
+          const overWeightPct = targetPct > 0 ? (currentPct - targetPct) : 0;
+          const isOverweight = targetPct > 0 && currentPct >= targetPct;
+          const needRebalanceTrim = marketVal > 0 && targetPct > 0 && overWeightPct > 5;
+
+          const techTrimCond =
+            h.type === 'stock' &&
             marketVal > 0 &&
             (hitTrailingStop ||
               safePctB >= 0.92 ||
@@ -579,27 +585,38 @@
               kdjJ >= 105 ||
               (safePctB >= 0.85 && klineScore <= -10));
 
-          if (shouldTrimSell) {
-            trimPctOfPosition = hitTrailingStop ? 30 : safePctB >= 0.95 ? 25 : 15;
-            trimAmount = Math.min(marketVal, (marketVal * trimPctOfPosition) / 100);
+          if (needRebalanceTrim || techTrimCond) {
+            if (needRebalanceTrim) {
+              const excessVal = ((overWeightPct) / 100) * totalAssets;
+              trimAmount = Math.min(marketVal, excessVal);
+              trimPctOfPosition = marketVal > 0 ? Math.round((trimAmount / marketVal) * 100) : 0;
+            } else {
+              trimPctOfPosition = hitTrailingStop ? 30 : safePctB >= 0.95 ? 25 : 15;
+              trimAmount = Math.min(marketVal, (marketVal * trimPctOfPosition) / 100);
+            }
             trimShares = safePrice > 0 ? Math.floor(trimAmount / safePrice) : 0;
             trimAmount = trimShares * safePrice;
             if (trimShares > 0) {
               actionType = 'trim';
-              actionLabel = hitTrailingStop
+              actionLabel = needRebalanceTrim
+                ? `超過目標配置 ${overWeightPct.toFixed(1)}%・再平衡減碼`
+                : hitTrailingStop
                 ? `觸發移動停利・建議減碼 ${trimPctOfPosition}%`
                 : `高檔過熱/K線轉弱・建議減碼 ${trimPctOfPosition}%`;
             }
-          } else if (score < minScore || kdjK >= 82) {
+          } else if (isOverweight) {
             actionType = 'hold';
-            actionLabel = kdjK >= 82 ? 'KDJ 過熱・暫停買進' : '綜合評分未達門檻・觀望';
+            actionLabel = `已達目標配置 (${currentPct.toFixed(1)}%/${targetPct}%)・暫停加碼`;
+          } else if (score < minScore || (h.type === 'stock' && kdjK >= 82)) {
+            actionType = 'hold';
+            actionLabel = (h.type === 'stock' && kdjK >= 82) ? 'KDJ 過熱・暫停買進' : '綜合評分未達門檻・觀望';
           } else {
             const strengthFactor = Math.max(0.4, Math.min(1.6, (score / 70) * (1 + safetyMarginPct / 120)));
-            let baseAllocationPct = Math.max(2, Math.min(20, strengthFactor * 8));
-            if (isBearMarket) baseAllocationPct *= 0.5;
+            const gapBoost = targetPct > 0 ? Math.max(0.5, Math.min(1.8, 1 + (targetPct - currentPct) / 20)) : 1;
+            const baseAllocationPct = Math.max(2, Math.min(20, strengthFactor * 8 * gapBoost));
             desiredBuyAmount = (baseAllocationPct / 100) * totalAssets;
             actionType = 'buy';
-            actionLabel = isBearMarket ? '大盤破季線・減半買進' : '三維度共振・建議買進';
+            actionLabel = isBearMarket ? '大盤破季線・逢低分批買進' : '低於目標配置・建議買進';
           }
 
           return {
@@ -755,7 +772,7 @@
         const buys = analyzed.items.filter((i) => i.actionType === 'buy' && i.buyShares > 0);
         const trims = analyzed.items.filter((i) => i.actionType === 'trim' && i.trimShares > 0);
         const lines = ['【台股客觀量化下單清單】'];
-        lines.push(`大盤位階：${marketInfo?.status === 'bull' ? '多頭排列' : marketInfo?.status === 'bear' ? '破季線風控(減半)' : '中性整理'}`);
+        lines.push(`大盤位階：${marketInfo?.status === 'bull' ? '多頭排列' : marketInfo?.status === 'bear' ? '破季線(逢低分批)' : '中性整理'}`);
         lines.push(`本次安全動用上限：TWD ${Math.round(analyzed.cappedCashPool).toLocaleString()} (已保留閒置現金 ${cashReservePct}%)`);
         if (buys.length) {
           lines.push('--- 建議買進 ---');
@@ -793,7 +810,7 @@
                     ? 'bg-emerald-500/20 text-emerald-400'
                     : 'bg-slate-700/60 text-slate-300'
                 }`}>
-                  {marketInfo?.status === 'bull' ? '大盤多頭' : marketInfo?.status === 'bear' ? '破季線減半' : '大盤中性'}
+                  {marketInfo?.status === 'bull' ? '大盤多頭' : marketInfo?.status === 'bear' ? '破季線低接' : '大盤中性'}
                 </span>
               </div>
               <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
