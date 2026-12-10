@@ -89,7 +89,7 @@
     const { useState, useEffect, useMemo, useRef, useCallback } = React;
 
     const STORAGE_KEY = 'tw_quant_iphone_pwa_v2';
-    const APP_VERSION = 'v3.7';
+    const APP_VERSION = 'v3.8';
     const DEFAULT_GAS_URL = 'https://script.google.com/macros/s/AKfycbyX61H_eb-_R3HIbTNktHpTNm9-uN4_K3IsQhty3XfDXXkKiHhBYObkx2ztTKkVwuiwgA/exec';
 
     function normalizeTicker(raw) {
@@ -1123,8 +1123,13 @@
                 </section>
 
                 <section className="rounded-2xl bg-white dark:bg-iosCard border border-slate-200 dark:border-iosLine p-4 space-y-4">
-                  <div className="flex items-center justify-between">
-                    <h2 className="text-sm font-bold text-slate-900 dark:text-white">三大客觀維度權重設定</h2>
+                  <div className="flex items-center justify-between gap-2">
+                    <div>
+                      <h2 className="text-sm font-bold text-slate-900 dark:text-white">三大客觀維度權重設定</h2>
+                      <p className="text-[11px] font-mono text-slate-500 dark:text-slate-400 mt-0.5">
+                        目前權重總和：<span className="font-bold text-sky-500 dark:text-sky-300">{(weights.fundamental + weights.tech + weights.news)}</span>
+                      </p>
+                    </div>
                     <button
                       type="button"
                       onClick={() => setShowFormulaInfo((v) => !v)}
@@ -1159,11 +1164,16 @@
                     { key: 'fundamental', label: '基本面 (預估EPS/FCF/成長)', color: 'accent-blue-500 text-sky-400' },
                     { key: 'tech', label: '技術面 (布林/KDJ/K線)', color: 'accent-emerald-500 text-emerald-400' },
                     { key: 'news', label: '消息面 (近7日新聞情緒)', color: 'accent-amber-500 text-amber-400' }
-                  ].map((w) => (
+                  ].map((w) => {
+                    const totalW = weights.fundamental + weights.tech + weights.news;
+                    const actualPct = totalW > 0 ? ((weights[w.key] / totalW) * 100).toFixed(1) : '0.0';
+                    return (
                     <div key={w.key}>
                       <div className="flex justify-between text-xs mb-1">
                         <span className="text-slate-600 dark:text-slate-300">{w.label}</span>
-                        <span className="font-mono font-bold">{weights[w.key]}%</span>
+                        <span className="font-mono font-bold">
+                          {weights[w.key]} <span className="text-[11px] font-normal text-slate-400">(實際 {actualPct}%)</span>
+                        </span>
                       </div>
                       <input
                         type="range"
@@ -1174,7 +1184,8 @@
                         className={`w-full h-6 ${w.color}`}
                       />
                     </div>
-                  ))}
+                    );
+                  })}
                   <div className="pt-2 border-t border-slate-200 dark:border-iosLine flex items-center justify-between">
                     <span className="text-xs text-slate-600 dark:text-slate-300">最低買進綜合評分門檻</span>
                     <input
