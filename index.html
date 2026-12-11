@@ -89,8 +89,16 @@
     const { useState, useEffect, useMemo, useRef, useCallback } = React;
 
     const STORAGE_KEY = 'tw_quant_iphone_pwa_v2';
-    const APP_VERSION = 'v3.8';
+    const APP_VERSION = 'v3.9';
     const DEFAULT_GAS_URL = 'https://script.google.com/macros/s/AKfycbyX61H_eb-_R3HIbTNktHpTNm9-uN4_K3IsQhty3XfDXXkKiHhBYObkx2ztTKkVwuiwgA/exec';
+
+    const BUSINESS_LIGHTS = {
+      blue: { key: 'blue', label: '藍燈', buyMultiplier: 1.3, minScoreAdjust: -5, badgeClass: 'bg-blue-500/20 text-blue-400', desc: '景氣低迷・逢低加碼 (買進 ×1.3 / 門檻 -5)' },
+      yellow_blue: { key: 'yellow_blue', label: '黃藍燈', buyMultiplier: 1.15, minScoreAdjust: -2, badgeClass: 'bg-cyan-500/20 text-cyan-400', desc: '景氣轉向・積極布局 (買進 ×1.15 / 門檻 -2)' },
+      green: { key: 'green', label: '綠燈', buyMultiplier: 1.0, minScoreAdjust: 0, badgeClass: 'bg-emerald-500/20 text-emerald-400', desc: '景氣穩定・正常紀律 (買進 ×1.0 / 門檻不變)' },
+      yellow_red: { key: 'yellow_red', label: '黃紅燈', buyMultiplier: 0.75, minScoreAdjust: 3, badgeClass: 'bg-amber-500/20 text-amber-400', desc: '景氣趨熱・保守買進 (買進 ×0.75 / 門檻 +3)' },
+      red: { key: 'red', label: '紅燈', buyMultiplier: 0.5, minScoreAdjust: 8, badgeClass: 'bg-rose-500/20 text-rose-400', desc: '景氣過熱・減半警戒 (買進 ×0.5 / 門檻 +8)' }
+    };
 
     function normalizeTicker(raw) {
       const t = String(raw || '').trim().toUpperCase();
@@ -321,6 +329,9 @@
       const [minScore, setMinScore] = useState(() =>
         typeof saved?.minScore === 'number' ? saved.minScore : 55
       );
+      const [businessLight, setBusinessLight] = useState(() =>
+        saved?.businessLight && BUSINESS_LIGHTS[saved.businessLight] ? saved.businessLight : 'green'
+      );
       const [trackInterval, setTrackInterval] = useState(() =>
         typeof saved?.trackInterval === 'number' ? saved.trackInterval : 30
       );
@@ -386,13 +397,14 @@
               marketInfo,
               weights,
               minScore,
+              businessLight,
               trackInterval,
               theme,
               sheetSourceUrl
             })
           );
         } catch {}
-      }, [idleCash, includeTrimProceeds, maxDeployPct, cashReservePct, holdings, marketInfo, weights, minScore, trackInterval, theme, sheetSourceUrl]);
+      }, [idleCash, includeTrimProceeds, maxDeployPct, cashReservePct, holdings, marketInfo, weights, minScore, businessLight, trackInterval, theme, sheetSourceUrl]);
 
       const triggerPriceTick = useCallback(
         async (manual = false) => {
@@ -502,6 +514,8 @@
         const wNews = weights.news ?? 10;
         const wSum = wFund + wTech + wNews || 100;
         const isBearMarket = marketInfo?.status === 'bear';
+        const lightCfg = BUSINESS_LIGHTS[businessLight] || BUSINESS_LIGHTS.green;
+        const effectiveMinScore = Math.max(20, Math.min(95, minScore + lightCfg.minScoreAdjust));
 
         const firstPass = holdings.map((h) => {
           const safePrice = Number(h.price) > 0 ? Number(h.price) : 100;
@@ -607,16 +621,18 @@
           } else if (isOverweight) {
             actionType = 'hold';
             actionLabel = `已達目標配置 (${currentPct.toFixed(1)}%/${targetPct}%)・暫停加碼`;
-          } else if (score < minScore || (h.type === 'stock' && kdjK >= 82)) {
+          } else if (score < effectiveMinScore || (h.type === 'stock' && kdjK >= 82)) {
             actionType = 'hold';
-            actionLabel = (h.type === 'stock' && kdjK >= 82) ? 'KDJ 過熱・暫停買進' : '綜合評分未達門檻・觀望';
+            actionLabel = (h.type === 'stock' && kdjK >= 82) ? 'KDJ 過熱・暫停買進' : `評分未達門檻(${effectiveMinScore}分)・觀望`;
           } else {
             const strengthFactor = Math.max(0.4, Math.min(1.6, (score / 70) * (1 + safetyMarginPct / 120)));
             const gapBoost = targetPct > 0 ? Math.max(0.5, Math.min(1.8, 1 + (targetPct - currentPct) / 20)) : 1;
             const baseAllocationPct = Math.max(2, Math.min(20, strengthFactor * 8 * gapBoost));
-            desiredBuyAmount = (baseAllocationPct / 100) * totalAssets;
+            desiredBuyAmount = (baseAllocationPct / 100) * totalAssets * lightCfg.buyMultiplier;
             actionType = 'buy';
-            actionLabel = isBearMarket ? '大盤破季線・逢低分批買進' : '低於目標配置・建議買進';
+            actionLabel = isBearMarket
+              ? `破季線・景氣${lightCfg.label}分批買進`
+              : `景氣${lightCfg.label}・低於目標配置買進`;
           }
 
           return {
@@ -686,7 +702,7 @@
           totalBuyAmount,
           totalBuyCashPct
         };
-      }, [holdings, idleCash, includeTrimProceeds, maxDeployPct, cashReservePct, weights, minScore, marketInfo]);
+      }, [holdings, idleCash, includeTrimProceeds, maxDeployPct, cashReservePct, weights, minScore, businessLight, marketInfo]);
 
       const editingItem = useMemo(
         () => analyzed.items.find((i) => i.id === editingId) || null,
@@ -773,6 +789,7 @@
         const trims = analyzed.items.filter((i) => i.actionType === 'trim' && i.trimShares > 0);
         const lines = ['【台股客觀量化下單清單】'];
         lines.push(`大盤位階：${marketInfo?.status === 'bull' ? '多頭排列' : marketInfo?.status === 'bear' ? '破季線(逢低分批)' : '中性整理'}`);
+        lines.push(`景氣燈號：${(BUSINESS_LIGHTS[businessLight] || BUSINESS_LIGHTS.green).label} (${(BUSINESS_LIGHTS[businessLight] || BUSINESS_LIGHTS.green).desc})`);
         lines.push(`本次安全動用上限：TWD ${Math.round(analyzed.cappedCashPool).toLocaleString()} (已保留閒置現金 ${cashReservePct}%)`);
         if (buys.length) {
           lines.push('--- 建議買進 ---');
@@ -811,6 +828,9 @@
                     : 'bg-slate-700/60 text-slate-300'
                 }`}>
                   {marketInfo?.status === 'bull' ? '大盤多頭' : marketInfo?.status === 'bear' ? '破季線低接' : '大盤中性'}
+                </span>
+                <span className={`text-[10px] px-1.5 py-0.5 rounded font-bold ${(BUSINESS_LIGHTS[businessLight] || BUSINESS_LIGHTS.green).badgeClass}`}>
+                  景氣{(BUSINESS_LIGHTS[businessLight] || BUSINESS_LIGHTS.green).label}
                 </span>
               </div>
               <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
@@ -1120,6 +1140,34 @@
                       className="w-full h-6 accent-amber-500"
                     />
                   </div>
+                </section>
+
+                <section className="rounded-2xl bg-white dark:bg-iosCard border border-slate-200 dark:border-iosLine p-4 space-y-3">
+                  <div className="flex items-center justify-between">
+                    <h2 className="text-sm font-bold text-slate-900 dark:text-white">🚦 國發會景氣燈號（阿甘波段）</h2>
+                    <span className={`text-[11px] px-2 py-0.5 rounded font-bold ${(BUSINESS_LIGHTS[businessLight] || BUSINESS_LIGHTS.green).badgeClass}`}>
+                      {(BUSINESS_LIGHTS[businessLight] || BUSINESS_LIGHTS.green).label}
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-5 gap-1.5">
+                    {Object.values(BUSINESS_LIGHTS).map((item) => (
+                      <button
+                        key={item.key}
+                        type="button"
+                        onClick={() => setBusinessLight(item.key)}
+                        className={`min-h-[40px] rounded-xl text-xs font-bold border transition ${
+                          businessLight === item.key
+                            ? 'bg-blue-600 text-white border-blue-400 shadow-sm'
+                            : 'bg-slate-100 dark:bg-slate-900 text-slate-600 dark:text-slate-300 border-iosLine'
+                        }`}
+                      >
+                        {item.label}
+                      </button>
+                    ))}
+                  </div>
+                  <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                    {(BUSINESS_LIGHTS[businessLight] || BUSINESS_LIGHTS.green).desc}
+                  </p>
                 </section>
 
                 <section className="rounded-2xl bg-white dark:bg-iosCard border border-slate-200 dark:border-iosLine p-4 space-y-4">
