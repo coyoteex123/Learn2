@@ -89,7 +89,7 @@
     const { useState, useEffect, useMemo, useRef, useCallback } = React;
 
     const STORAGE_KEY = 'tw_quant_iphone_pwa_v2';
-    const APP_VERSION = 'v3.9';
+    const APP_VERSION = 'v4.0';
     const DEFAULT_GAS_URL = 'https://script.google.com/macros/s/AKfycbyX61H_eb-_R3HIbTNktHpTNm9-uN4_K3IsQhty3XfDXXkKiHhBYObkx2ztTKkVwuiwgA/exec';
 
     const BUSINESS_LIGHTS = {
@@ -175,6 +175,7 @@
             ticker: code,
             name: String(h.name || `台股 ${code}`),
             type: h.type === 'etf' || code.startsWith('00') ? 'etf' : 'stock',
+            role: h.role === 'core' || h.role === 'satellite' ? h.role : (code.startsWith('00') || code === '2330' ? 'core' : 'satellite'),
             price: p,
             prevClose: Number(h.prevClose) > 0 ? Number(h.prevClose) : p,
             peakPrice: Math.max(p, prevPeak),
@@ -332,6 +333,9 @@
       const [businessLight, setBusinessLight] = useState(() =>
         saved?.businessLight && BUSINESS_LIGHTS[saved.businessLight] ? saved.businessLight : 'green'
       );
+      const [coreTargetPct, setCoreTargetPct] = useState(() =>
+        typeof saved?.coreTargetPct === 'number' ? saved.coreTargetPct : 75
+      );
       const [trackInterval, setTrackInterval] = useState(() =>
         typeof saved?.trackInterval === 'number' ? saved.trackInterval : 30
       );
@@ -398,13 +402,14 @@
               weights,
               minScore,
               businessLight,
+              coreTargetPct,
               trackInterval,
               theme,
               sheetSourceUrl
             })
           );
         } catch {}
-      }, [idleCash, includeTrimProceeds, maxDeployPct, cashReservePct, holdings, marketInfo, weights, minScore, businessLight, trackInterval, theme, sheetSourceUrl]);
+      }, [idleCash, includeTrimProceeds, maxDeployPct, cashReservePct, holdings, marketInfo, weights, minScore, businessLight, coreTargetPct, trackInterval, theme, sheetSourceUrl]);
 
       const triggerPriceTick = useCallback(
         async (manual = false) => {
@@ -441,6 +446,7 @@
                   ticker: code,
                   name: row.name || existing?.name || preset?.name || `台股 ${code}`,
                   type: code.startsWith('00') ? 'etf' : 'stock',
+                  role: existing?.role || (code.startsWith('00') || code === '2330' ? 'core' : 'satellite'),
                   price: nextPrice,
                   prevClose: nextPrev,
                   peakPrice: nextPeak,
@@ -516,8 +522,19 @@
         const isBearMarket = marketInfo?.status === 'bear';
         const lightCfg = BUSINESS_LIGHTS[businessLight] || BUSINESS_LIGHTS.green;
         const effectiveMinScore = Math.max(20, Math.min(95, minScore + lightCfg.minScoreAdjust));
+        const satTargetPct = Math.max(0, 100 - coreTargetPct);
+
+        const coreVal = holdings.reduce((sum, h) => {
+          const r = h.role || (h.type === 'etf' || h.ticker === '2330' ? 'core' : 'satellite');
+          return r === 'core' ? sum + (h.price || 0) * (h.shares || 0) : sum;
+        }, 0);
+        const satVal = totalMarketVal - coreVal;
+        const coreActualPct = totalMarketVal > 0 ? (coreVal / totalMarketVal) * 100 : 0;
+        const satActualPct = totalMarketVal > 0 ? (satVal / totalMarketVal) * 100 : 0;
+        const isSatPoolOverweight = totalMarketVal > 0 && satActualPct >= satTargetPct;
 
         const firstPass = holdings.map((h) => {
+          const role = h.role === 'core' || h.role === 'satellite' ? h.role : (h.type === 'etf' || h.ticker === '2330' ? 'core' : 'satellite');
           const safePrice = Number(h.price) > 0 ? Number(h.price) : 100;
           const safeShares = Number(h.shares) >= 0 ? Number(h.shares) : 0;
           const safePctB = typeof h.bollingerPctB === 'number' ? h.bollingerPctB : 0.4;
@@ -573,7 +590,12 @@
             newsTag = '利多出盡警戒';
           }
 
-          const score = (fundScore * wFund + techScore * wTech + newsScoreNorm * wNews) / wSum;
+          // 核心衛星評價權重分流：核心重基本面長期複利，衛星重技術動能波段
+          const effFundW = role === 'core' ? wFund * 1.25 : wFund * 0.85;
+          const effTechW = role === 'core' ? wTech * 0.75 : wTech * 1.25;
+          const effNewsW = wNews;
+          const effWSum = (effFundW + effTechW + effNewsW) || 100;
+          const score = (fundScore * effFundW + techScore * effTechW + newsScoreNorm * effNewsW) / effWSum;
 
           const stopPct = h.type === 'stock' ? 0.9 : 0.94;
           const hitTrailingStop = marketVal > 0 && safePrice <= peakPrice * stopPct && safePctB < 0.5;
@@ -590,14 +612,20 @@
           const isOverweight = targetPct > 0 && currentPct >= targetPct;
           const needRebalanceTrim = marketVal > 0 && targetPct > 0 && overWeightPct > 5;
 
+          // 衛星部位保留高檔過熱與移動停利；核心部位不做短線停利（僅超過目標配置+5%才再平衡）
           const techTrimCond =
-            h.type === 'stock' &&
+            role === 'satellite' &&
             marketVal > 0 &&
             (hitTrailingStop ||
               safePctB >= 0.92 ||
               (kdjK >= 85 && kdjK < kdjD) ||
               kdjJ >= 105 ||
               (safePctB >= 0.85 && klineScore <= -10));
+
+          const itemMinScore = role === 'core' ? Math.max(20, effectiveMinScore - 3) : Math.min(95, effectiveMinScore + 3);
+          const rolePoolGapBoost = role === 'core'
+            ? (coreActualPct < coreTargetPct ? 1.15 : 0.85)
+            : (satActualPct < satTargetPct ? 1.1 : 0.7);
 
           if (needRebalanceTrim || techTrimCond) {
             if (needRebalanceTrim) {
@@ -613,30 +641,36 @@
             if (trimShares > 0) {
               actionType = 'trim';
               actionLabel = needRebalanceTrim
-                ? `超過目標配置 ${overWeightPct.toFixed(1)}%・再平衡減碼`
+                ? `[${role === 'core' ? '核心' : '衛星'}] 超過目標 ${overWeightPct.toFixed(1)}%・再平衡減碼`
                 : hitTrailingStop
-                ? `觸發移動停利・建議減碼 ${trimPctOfPosition}%`
-                : `高檔過熱/K線轉弱・建議減碼 ${trimPctOfPosition}%`;
+                ? `[衛星] 觸發移動停利・減碼 ${trimPctOfPosition}%`
+                : `[衛星] 高檔過熱・減碼 ${trimPctOfPosition}%`;
             }
           } else if (isOverweight) {
             actionType = 'hold';
-            actionLabel = `已達目標配置 (${currentPct.toFixed(1)}%/${targetPct}%)・暫停加碼`;
-          } else if (score < effectiveMinScore || (h.type === 'stock' && kdjK >= 82)) {
+            actionLabel = `[${role === 'core' ? '核心' : '衛星'}] 已達目標 (${currentPct.toFixed(1)}%/${targetPct}%)・停買`;
+          } else if (role === 'satellite' && isSatPoolOverweight) {
             actionType = 'hold';
-            actionLabel = (h.type === 'stock' && kdjK >= 82) ? 'KDJ 過熱・暫停買進' : `評分未達門檻(${effectiveMinScore}分)・觀望`;
+            actionLabel = `[衛星] 衛星總比例已達上限 (${satActualPct.toFixed(0)}%/${satTargetPct}%)・停買`;
+          } else if (score < itemMinScore || (role === 'satellite' && kdjK >= 82)) {
+            actionType = 'hold';
+            actionLabel = (role === 'satellite' && kdjK >= 82)
+              ? '[衛星] KDJ 過熱・暫停買進'
+              : `[${role === 'core' ? '核心' : '衛星'}] 未達門檻(${itemMinScore}分)・觀望`;
           } else {
             const strengthFactor = Math.max(0.4, Math.min(1.6, (score / 70) * (1 + safetyMarginPct / 120)));
             const gapBoost = targetPct > 0 ? Math.max(0.5, Math.min(1.8, 1 + (targetPct - currentPct) / 20)) : 1;
-            const baseAllocationPct = Math.max(2, Math.min(20, strengthFactor * 8 * gapBoost));
+            const baseAllocationPct = Math.max(2, Math.min(20, strengthFactor * 8 * gapBoost * rolePoolGapBoost));
             desiredBuyAmount = (baseAllocationPct / 100) * totalAssets * lightCfg.buyMultiplier;
             actionType = 'buy';
-            actionLabel = isBearMarket
-              ? `破季線・景氣${lightCfg.label}分批買進`
-              : `景氣${lightCfg.label}・低於目標配置買進`;
+            actionLabel = role === 'core'
+              ? `[核心] 景氣${lightCfg.label}・複利分批加碼`
+              : `[衛星] 景氣${lightCfg.label}・動能切入買進`;
           }
 
           return {
             ...h,
+            role,
             price: safePrice,
             shares: safeShares,
             peakPrice,
@@ -694,6 +728,11 @@
           items,
           totalMarketVal,
           totalAssets,
+          coreVal,
+          satVal,
+          coreActualPct,
+          satActualPct,
+          satTargetPct,
           totalTrimProceeds,
           effectiveCashPool,
           reservedCash,
@@ -702,7 +741,7 @@
           totalBuyAmount,
           totalBuyCashPct
         };
-      }, [holdings, idleCash, includeTrimProceeds, maxDeployPct, cashReservePct, weights, minScore, businessLight, marketInfo]);
+      }, [holdings, idleCash, includeTrimProceeds, maxDeployPct, cashReservePct, weights, minScore, businessLight, coreTargetPct, marketInfo]);
 
       const editingItem = useMemo(
         () => analyzed.items.find((i) => i.id === editingId) || null,
@@ -870,6 +909,27 @@
                   </div>
                 </section>
 
+                <section className="rounded-2xl bg-white dark:bg-iosCard border border-slate-200 dark:border-iosLine p-3 space-y-2">
+                  <div className="flex items-center justify-between text-[11px]">
+                    <span className="font-bold text-indigo-500 dark:text-indigo-300">
+                      核心 {analyzed.coreActualPct.toFixed(1)}% <span className="text-slate-400 font-normal">(目標 {coreTargetPct}%)</span>
+                    </span>
+                    <span className="font-bold text-amber-500 dark:text-amber-300">
+                      衛星 {analyzed.satActualPct.toFixed(1)}% <span className="text-slate-400 font-normal">(上限 {analyzed.satTargetPct}%)</span>
+                    </span>
+                  </div>
+                  <div className="w-full h-2 rounded-full bg-slate-200 dark:bg-slate-800 overflow-hidden flex">
+                    <div
+                      className="bg-indigo-500 h-full transition-all duration-300"
+                      style={{ width: `${Math.min(100, Math.max(0, analyzed.coreActualPct))}%` }}
+                    />
+                    <div
+                      className="bg-amber-400 h-full transition-all duration-300"
+                      style={{ width: `${Math.min(100, Math.max(0, analyzed.satActualPct))}%` }}
+                    />
+                  </div>
+                </section>
+
                 <div className="flex items-center justify-between gap-2 pb-1">
                   <span className="text-xs font-bold text-slate-500 dark:text-slate-400">追蹤標的 ({analyzed.items.length})</span>
                   <button
@@ -901,8 +961,12 @@
                             <div className="flex items-center gap-1.5">
                               <span className="font-mono font-extrabold text-sm text-slate-900 dark:text-white">{item.ticker}</span>
                               <span className="text-xs font-bold text-slate-700 dark:text-slate-200 truncate max-w-[130px]">{item.name}</span>
-                              <span className="text-[9px] px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-700 font-semibold shrink-0">
-                                {item.type === 'stock' ? '個股' : 'ETF'}
+                              <span className={`text-[9px] px-1.5 py-0.5 rounded font-bold shrink-0 ${
+                                item.role === 'core'
+                                  ? 'bg-indigo-500/20 text-indigo-400 border border-indigo-500/30'
+                                  : 'bg-amber-500/20 text-amber-400 border border-amber-500/30'
+                              }`}>
+                                {item.role === 'core' ? '核心' : '衛星'}
                               </span>
                             </div>
                             <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
@@ -1142,6 +1206,28 @@
                   </div>
                 </section>
 
+                <section className="rounded-2xl bg-white dark:bg-iosCard border border-indigo-500/30 p-4 space-y-3">
+                  <div className="flex items-center justify-between">
+                    <h2 className="text-sm font-bold text-indigo-500 dark:text-indigo-300">🛰️ 核心 / 衛星配置比例與評價機制</h2>
+                    <span className="font-mono text-xs font-bold text-slate-700 dark:text-slate-200">
+                      核心 {coreTargetPct}% / 衛星 {100 - coreTargetPct}%
+                    </span>
+                  </div>
+                  <input
+                    type="range"
+                    min="50"
+                    max="90"
+                    step="5"
+                    value={coreTargetPct}
+                    onChange={(e) => setCoreTargetPct(Number(e.target.value))}
+                    className="w-full h-6 accent-indigo-500"
+                  />
+                  <div className="text-[11px] text-slate-500 dark:text-slate-400 space-y-1 leading-relaxed">
+                    <div>• <strong>核心評價：</strong>基本面權重 ×1.25、買進門檻 -3 分，取消短線技術停利（僅超過目標 +5% 才再平衡）。</div>
+                    <div>• <strong>衛星評價：</strong>技術面權重 ×1.25、買進門檻 +3 分，保留高檔過熱減碼與移動停利；若衛星總佔比達上限 ({100 - coreTargetPct}%) 自動鎖定停買。</div>
+                  </div>
+                </section>
+
                 <section className="rounded-2xl bg-white dark:bg-iosCard border border-slate-200 dark:border-iosLine p-4 space-y-3">
                   <div className="flex items-center justify-between">
                     <h2 className="text-sm font-bold text-slate-900 dark:text-white">🚦 國發會景氣燈號（阿甘波段）</h2>
@@ -1315,6 +1401,34 @@
                       : `執行減碼 ${formatLotsAndShares(editingItem.trimShares)}`}
                   </button>
                 )}
+
+                <div className="flex items-center justify-between p-2.5 rounded-xl bg-slate-50 dark:bg-slate-900/80 border border-iosLine text-xs">
+                  <span className="font-bold text-slate-600 dark:text-slate-300">部位定位（點擊切換）</span>
+                  <div className="grid grid-cols-2 gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => updateHoldingField(editingItem.id, 'role', 'core')}
+                      className={`px-3 py-1.5 rounded-lg font-bold transition ${
+                        editingItem.role === 'core'
+                          ? 'bg-indigo-600 text-white'
+                          : 'bg-slate-200 dark:bg-slate-800 text-slate-500'
+                      }`}
+                    >
+                      核心（抱緊複利）
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => updateHoldingField(editingItem.id, 'role', 'satellite')}
+                      className={`px-3 py-1.5 rounded-lg font-bold transition ${
+                        editingItem.role === 'satellite'
+                          ? 'bg-amber-500 text-slate-950'
+                          : 'bg-slate-200 dark:bg-slate-800 text-slate-500'
+                      }`}
+                    >
+                      衛星（波段停利）
+                    </button>
+                  </div>
+                </div>
 
                 <div className="grid grid-cols-2 gap-3 text-xs">
                   <label className="space-y-1">
