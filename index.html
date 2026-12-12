@@ -89,7 +89,7 @@
     const { useState, useEffect, useMemo, useRef, useCallback } = React;
 
     const STORAGE_KEY = 'tw_quant_iphone_pwa_v2';
-    const APP_VERSION = 'v4.1';
+    const APP_VERSION = 'v4.2';
     const DEFAULT_GAS_URL = 'https://script.google.com/macros/s/AKfycbyX61H_eb-_R3HIbTNktHpTNm9-uN4_K3IsQhty3XfDXXkKiHhBYObkx2ztTKkVwuiwgA/exec';
 
     const BUSINESS_LIGHTS = {
@@ -140,7 +140,7 @@
 
     const PRESET_DB = {
       '2330': { ticker: '2330', name: '台積電', type: 'stock', price: 2120, prevClose: 2120, currentEps: 78.8, estEpsOrDiv: 95.0, fairPeOrYield: 22.0, fcfScore: 5, yoyGrowth: 32.5, bollingerPctB: 0.42 },
-      '00981A': { ticker: '00981A', name: '主動統一台股增長', type: 'etf', price: 21.24, prevClose: 21.3, currentEps: 0.62, estEpsOrDiv: 0.62, fairPeOrYield: 5.0, fcfScore: 4, yoyGrowth: 24.0, bollingerPctB: 0.22 },
+      '00981A': { ticker: '00981A', name: '主動統一台股增長', type: 'etf', price: 19.65, prevClose: 21.58, currentEps: 2.14, estEpsOrDiv: 2.14, fairPeOrYield: 5.0, fcfScore: 4, yoyGrowth: 24.0, bollingerPctB: 0.13 },
       '0050': { ticker: '0050', name: '元大台灣50', type: 'etf', price: 196.5, prevClose: 195.6, currentEps: 6.8, estEpsOrDiv: 6.8, fairPeOrYield: 3.5, fcfScore: 5, yoyGrowth: 18.5, bollingerPctB: 0.36 },
       '2317': { ticker: '2317', name: '鴻海', type: 'stock', price: 214.0, prevClose: 211.5, currentEps: 11.5, estEpsOrDiv: 14.8, fairPeOrYield: 16.0, fcfScore: 4, yoyGrowth: 21.0, bollingerPctB: 0.28 },
       '2454': { ticker: '2454', name: '聯發科', type: 'stock', price: 1320, prevClose: 1305, currentEps: 62.0, estEpsOrDiv: 68.0, fairPeOrYield: 20.5, fcfScore: 5, yoyGrowth: 26.4, bollingerPctB: 0.48 },
@@ -261,7 +261,9 @@
           shares: h.shares,
           targetPct: h.targetPct,
           price: h.price,
-          prevClose: h.prevClose || h.price
+          prevClose: h.prevClose || h.price,
+          estEpsOrDiv: h.estEpsOrDiv,
+          fairPeOrYield: h.fairPeOrYield
         }));
         await fetch(gasUrl.trim(), {
           method: 'POST',
@@ -439,7 +441,7 @@
                   if (nextPrice > existing.price) nextFlash[existing.id] = 'up';
                   else if (nextPrice < existing.price) nextFlash[existing.id] = 'down';
                 }
-                const curEps = Number(row.currentEps) > 0 ? Number(row.currentEps) : (existing?.currentEps ?? preset?.currentEps ?? (code.startsWith('00') ? 5 : 6));
+                const curEps = Number(row.currentEps) > 0 ? Number(row.currentEps) : (existing?.currentEps ?? preset?.currentEps ?? (code.startsWith('00') ? 1.5 : 6));
                 const estEps = Number(row.estEpsOrDiv) > 0 ? Number(row.estEpsOrDiv) : (existing?.estEpsOrDiv ?? preset?.estEpsOrDiv ?? curEps);
                 return {
                   id: existing?.id || `h-${code}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
@@ -1011,9 +1013,11 @@
                             <div className="font-mono font-bold text-xs text-sky-600 dark:text-sky-300">{item.score.toFixed(0)}分</div>
                           </div>
                           <div className="bg-slate-50 dark:bg-slate-900/70 rounded-xl py-1.5 px-1">
-                            <div className="text-[10px] text-slate-500 dark:text-slate-400">{item.type === 'stock' ? '現/預估EPS' : '配息/殖利率'}</div>
+                            <div className="text-[10px] text-slate-500 dark:text-slate-400">{item.type === 'stock' ? '現/預估EPS' : '年配息/殖利率'}</div>
                             <div className="font-mono font-bold text-[11px] text-emerald-500 dark:text-emerald-300">
-                              {item.type === 'stock' ? `${Number(item.currentEps).toFixed(1)}/${Number(item.estEpsOrDiv).toFixed(1)}` : `${Number(item.estEpsOrDiv).toFixed(2)}`}
+                              {item.type === 'stock'
+                                ? `${Number(item.currentEps).toFixed(1)}/${Number(item.estEpsOrDiv).toFixed(1)}`
+                                : `${Number(item.estEpsOrDiv).toFixed(2)}/${item.metricVal.toFixed(1)}%`}
                             </div>
                           </div>
                           <div className="bg-slate-50 dark:bg-slate-900/70 rounded-xl py-1.5 px-1">
@@ -1459,6 +1463,14 @@
                   <label className="space-y-1">
                     <span className="text-slate-500">目標配置 %</span>
                     <input type="number" step="1" min="0" max="100" value={editingItem.targetPct} onChange={(e) => updateHoldingField(editingItem.id, 'targetPct', Math.max(0, Math.min(100, Number(e.target.value))))} className="w-full min-h-[44px] px-3 rounded-xl bg-slate-100 dark:bg-slate-900 border border-iosLine font-mono font-bold" />
+                  </label>
+                  <label className="space-y-1">
+                    <span className="text-slate-500">{editingItem.type === 'stock' ? '預估 EPS (元)' : '近一年累積配息 (元)'}</span>
+                    <input type="number" step="0.01" min="0" value={editingItem.estEpsOrDiv} onChange={(e) => updateHoldingField(editingItem.id, 'estEpsOrDiv', Math.max(0, Number(e.target.value)))} className="w-full min-h-[44px] px-3 rounded-xl bg-slate-100 dark:bg-slate-900 border border-iosLine font-mono font-bold text-emerald-400" />
+                  </label>
+                  <label className="space-y-1">
+                    <span className="text-slate-500">{editingItem.type === 'stock' ? '合理本益比 (倍)' : '目標殖利率 (%)'}</span>
+                    <input type="number" step="0.5" min="0.5" value={editingItem.fairPeOrYield} onChange={(e) => updateHoldingField(editingItem.id, 'fairPeOrYield', Math.max(0.5, Number(e.target.value)))} className="w-full min-h-[44px] px-3 rounded-xl bg-slate-100 dark:bg-slate-900 border border-iosLine font-mono font-bold text-sky-400" />
                   </label>
                 </div>
 
