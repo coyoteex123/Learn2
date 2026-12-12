@@ -89,7 +89,7 @@
     const { useState, useEffect, useMemo, useRef, useCallback } = React;
 
     const STORAGE_KEY = 'tw_quant_iphone_pwa_v2';
-    const APP_VERSION = 'v4.0';
+    const APP_VERSION = 'v4.1';
     const DEFAULT_GAS_URL = 'https://script.google.com/macros/s/AKfycbyX61H_eb-_R3HIbTNktHpTNm9-uN4_K3IsQhty3XfDXXkKiHhBYObkx2ztTKkVwuiwgA/exec';
 
     const BUSINESS_LIGHTS = {
@@ -569,25 +569,32 @@
           const valScore = Math.max(0, Math.min(100, 50 + safetyMarginPct * 1.5));
           const fcfNorm = Math.max(0, Math.min(100, (h.fcfScore ?? 2.5) * 20));
           const growthNorm = Math.max(0, Math.min(100, 50 + (h.yoyGrowth ?? 0) * 1.6));
-          const fundScore = (valScore * 0.45 + fcfNorm * 0.3 + growthNorm * 0.25);
+          const fundValPts = valScore * 0.45;
+          const fundFcfPts = fcfNorm * 0.3;
+          const fundGrowthPts = growthNorm * 0.25;
+          const fundScore = fundValPts + fundFcfPts + fundGrowthPts;
 
           // 技術面：布林 %B + KDJ(9,3,3) + K線型態 + 支撐壓力
-          let techScore = 50;
-          if (safePctB <= 0.25) techScore += 18;
-          else if (safePctB >= 0.85) techScore -= 20;
-          if (kdjK < 25 && kdjK > kdjD) techScore += 15;
-          if (kdjJ < 0) techScore += 5;
-          if (kdjK > 80 && kdjK < kdjD) techScore -= 18;
-          if (kdjJ > 100) techScore -= 6;
-          techScore += Math.max(-15, Math.min(15, klineScore));
-          techScore += Math.max(-10, Math.min(10, srScore));
-          techScore = Math.max(0, Math.min(100, techScore));
+          const techBasePts = 50;
+          const techBollPts = safePctB <= 0.25 ? 18 : safePctB >= 0.85 ? -20 : 0;
+          let techKdjPts = 0;
+          if (kdjK < 25 && kdjK > kdjD) techKdjPts += 15;
+          if (kdjJ < 0) techKdjPts += 5;
+          if (kdjK > 80 && kdjK < kdjD) techKdjPts -= 18;
+          if (kdjJ > 100) techKdjPts -= 6;
+          const techKlinePts = Math.max(-15, Math.min(15, klineScore));
+          const techSrPts = Math.max(-10, Math.min(10, srScore));
+          const techScore = Math.max(0, Math.min(100, techBasePts + techBollPts + techKdjPts + techKlinePts + techSrPts));
 
-          let newsScoreNorm = Math.max(0, Math.min(100, 50 + newsScore * 0.5));
+          const newsBasePts = 50;
+          const newsRawDelta = newsScore * 0.5;
+          let newsScoreNorm = Math.max(0, Math.min(100, newsBasePts + newsRawDelta));
           let newsTag = newsScore > 15 ? '新聞偏多' : newsScore < -15 ? '新聞偏空' : '消息中性';
+          let newsOverheatOverride = false;
           if (newsScore > 20 && safePctB > 0.85) {
             newsScoreNorm = 35;
             newsTag = '利多出盡警戒';
+            newsOverheatOverride = true;
           }
 
           // 核心衛星評價權重分流：核心重基本面長期複利，衛星重技術動能波段
@@ -691,8 +698,22 @@
             safetyMarginPct,
             score,
             fundScore,
+            fundValPts,
+            fundFcfPts,
+            fundGrowthPts,
             techScore,
+            techBasePts,
+            techBollPts,
+            techKdjPts,
+            techKlinePts,
+            techSrPts,
             newsScoreNorm,
+            newsRawDelta,
+            newsOverheatOverride,
+            effFundW,
+            effTechW,
+            effNewsW,
+            effWSum,
             hitTrailingStop,
             trimAmount,
             trimShares,
@@ -1441,13 +1462,43 @@
                   </label>
                 </div>
 
-                <div className="grid grid-cols-2 gap-2 text-xs pt-2 border-t border-iosLine">
-                  <div className="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-900/70">基本面：{editingItem.fundScore.toFixed(0)}分</div>
-                  <div className="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-900/70">技術面：{editingItem.techScore.toFixed(0)}分 ({editingItem.klinePattern}・{editingItem.srStatus})</div>
-                  <div className="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-900/70">消息面：{editingItem.newsScoreNorm.toFixed(0)}分 ({editingItem.newsTag})</div>
-                  <div className="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-900/70">{editingItem.type === 'stock' ? `EPS：現 ${Number(editingItem.currentEps).toFixed(1)} / 預估 ${Number(editingItem.estEpsOrDiv).toFixed(1)}` : `配息：${Number(editingItem.estEpsOrDiv).toFixed(2)}`}</div>
-                  <div className="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-900/70 col-span-2">近20日支撐 / 壓力：${editingItem.supportLevel || '-'} / ${editingItem.resistanceLevel || '-'}</div>
-                  <div className="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-900/70 col-span-2">波段高點：${editingItem.peakPrice} (移動停利觸發線：${(editingItem.peakPrice * (editingItem.type === 'stock' ? 0.9 : 0.94)).toFixed(2)})</div>
+                <div className="space-y-2 text-xs pt-2 border-t border-iosLine">
+                  <div className="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-900/70 space-y-1">
+                    <div className="font-bold text-sky-400">
+                      基本面：{editingItem.fundScore.toFixed(0)}分 = 估值 {editingItem.fundValPts.toFixed(1)} + 現金流 {editingItem.fundFcfPts.toFixed(1)} + 成長 {editingItem.fundGrowthPts.toFixed(1)}
+                    </div>
+                    <div className="text-[11px] text-slate-400 font-mono">
+                      {editingItem.type === 'stock'
+                        ? `預估PE ${editingItem.metricVal.toFixed(1)}x (安全邊際 ${editingItem.safetyMarginPct.toFixed(0)}%)・FCF ${editingItem.fcfScore}/5・成長 ${editingItem.yoyGrowth}%`
+                        : `預估殖利率 ${editingItem.metricVal.toFixed(2)}% (目標 ${editingItem.fairPeOrYield}%)・FCF ${editingItem.fcfScore}/5`}
+                    </div>
+                  </div>
+
+                  <div className="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-900/70 space-y-1">
+                    <div className="font-bold text-emerald-400">
+                      技術面：{editingItem.techScore.toFixed(0)}分 = 基準50 {editingItem.techBollPts >= 0 ? `+ 布林${editingItem.techBollPts}` : `- 布林${Math.abs(editingItem.techBollPts)}`} {editingItem.techKdjPts >= 0 ? `+ KDJ${editingItem.techKdjPts}` : `- KDJ${Math.abs(editingItem.techKdjPts)}`} {editingItem.techKlinePts >= 0 ? `+ K線${editingItem.techKlinePts}` : `- K線${Math.abs(editingItem.techKlinePts)}`} {editingItem.techSrPts >= 0 ? `+ 支壓${editingItem.techSrPts}` : `- 支壓${Math.abs(editingItem.techSrPts)}`}
+                    </div>
+                    <div className="text-[11px] text-slate-400 font-mono">
+                      %B {(editingItem.bollingerPctB * 100).toFixed(0)}%・K{Math.round(editingItem.kdjK)}/D{Math.round(editingItem.kdjD)}/J{Math.round(editingItem.kdjJ)}・{editingItem.klinePattern}・{editingItem.srStatus}
+                    </div>
+                  </div>
+
+                  <div className="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-900/70 space-y-1">
+                    <div className="font-bold text-amber-400">
+                      消息面：{editingItem.newsScoreNorm.toFixed(0)}分 = {editingItem.newsOverheatOverride ? '利多出盡警戒覆寫 (35)' : `基準50 ${editingItem.newsRawDelta >= 0 ? `+ 情緒${editingItem.newsRawDelta.toFixed(1)}` : `- 情緒${Math.abs(editingItem.newsRawDelta).toFixed(1)}`}`} ({editingItem.newsTag})
+                    </div>
+                    <div className="text-[11px] text-slate-400 font-mono">
+                      客觀總分 {editingItem.score.toFixed(1)}分 = ({editingItem.fundScore.toFixed(0)}×{editingItem.effFundW.toFixed(0)} + {editingItem.techScore.toFixed(0)}×{editingItem.effTechW.toFixed(0)} + {editingItem.newsScoreNorm.toFixed(0)}×{editingItem.effNewsW.toFixed(0)}) ÷ {editingItem.effWSum.toFixed(0)} [{editingItem.role === 'core' ? '核心加權' : '衛星加權'}]
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-2">
+                    <div className="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-900/70">{editingItem.type === 'stock' ? `EPS：現 ${Number(editingItem.currentEps).toFixed(1)} / 預估 ${Number(editingItem.estEpsOrDiv).toFixed(1)}` : `配息：${Number(editingItem.estEpsOrDiv).toFixed(2)}`}</div>
+                    <div className="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-900/70">支撐/壓力：${editingItem.supportLevel || '-'} / ${editingItem.resistanceLevel || '-'}</div>
+                  </div>
+                  <div className="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-900/70">
+                    波段高點：${editingItem.peakPrice} {editingItem.role === 'core' ? '（核心部位・不啟用短線移動停利）' : `（衛星移動停利線：$${(editingItem.peakPrice * (editingItem.type === 'stock' ? 0.9 : 0.94)).toFixed(2)}）`}
+                  </div>
                 </div>
 
                 <button
