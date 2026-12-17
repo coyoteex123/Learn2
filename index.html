@@ -89,7 +89,7 @@
     const { useState, useEffect, useMemo, useRef, useCallback } = React;
 
     const STORAGE_KEY = 'tw_quant_iphone_pwa_v2';
-    const APP_VERSION = 'v4.7';
+    const APP_VERSION = 'v4.8';
     const DEFAULT_GAS_URL = 'https://script.google.com/macros/s/AKfycbyX61H_eb-_R3HIbTNktHpTNm9-uN4_K3IsQhty3XfDXXkKiHhBYObkx2ztTKkVwuiwgA/exec';
 
     const BUSINESS_LIGHTS = {
@@ -1522,6 +1522,53 @@
                     <div className="p-2 rounded-lg bg-slate-50 dark:bg-slate-900/70">
                       <div className="font-bold text-amber-400">消息面：{editingItem.newsScoreNorm.toFixed(0)}分（{editingItem.newsTag}）・總分 {editingItem.score.toFixed(1)}分</div>
                     </div>
+                    {(() => {
+                      const pros = [];
+                      const cons = [];
+                      if (editingItem.type === 'stock') {
+                        if (editingItem.safetyMarginPct >= 0) pros.push(`PE低估 ${editingItem.safetyMarginPct.toFixed(1)}%`);
+                        else cons.push(`PE高估 ${Math.abs(editingItem.safetyMarginPct).toFixed(1)}%`);
+                        if (editingItem.fcfScore >= 4) pros.push(`FCF ${editingItem.fcfScore}/5`);
+                        else if (editingItem.fcfScore <= 2) cons.push(`FCF偏弱 ${editingItem.fcfScore}/5`);
+                        if (editingItem.yoyGrowth > 0) pros.push(`成長 +${editingItem.yoyGrowth}%`);
+                        else if (editingItem.yoyGrowth < 0) cons.push(`衰退 ${editingItem.yoyGrowth}%`);
+                      } else {
+                        if (editingItem.safetyMarginPct >= 0) pros.push(`殖利率低估 ${editingItem.safetyMarginPct.toFixed(1)}%`);
+                        else cons.push(`殖利率高估 ${Math.abs(editingItem.safetyMarginPct).toFixed(1)}%`);
+                      }
+                      if (editingItem.techBollPts > 0) pros.push(`布林低檔 +${editingItem.techBollPts}`);
+                      else if (editingItem.techBollPts < 0) cons.push(`布林過熱 ${editingItem.techBollPts}`);
+                      if (editingItem.techKdjPts > 0) pros.push(`KDJ偏多 +${editingItem.techKdjPts}`);
+                      else if (editingItem.techKdjPts < 0) cons.push(`KDJ偏空 ${editingItem.techKdjPts}`);
+                      if (editingItem.techKlinePts > 0) pros.push(`${editingItem.klinePattern} +${editingItem.techKlinePts}`);
+                      else if (editingItem.techKlinePts < 0) cons.push(`${editingItem.klinePattern} ${editingItem.techKlinePts}`);
+                      if (editingItem.techSrPts > 0) pros.push(`${editingItem.srStatus} +${editingItem.techSrPts}`);
+                      else if (editingItem.techSrPts < 0) cons.push(`${editingItem.srStatus} ${editingItem.techSrPts}`);
+                      if (editingItem.newsOverheatOverride) cons.push(`利多出盡警戒`);
+                      else if (editingItem.newsScore > 15) pros.push(`新聞偏多 +${Math.round(editingItem.newsRawDelta)}`);
+                      else if (editingItem.newsScore < -15) cons.push(`新聞偏空 ${Math.round(editingItem.newsRawDelta)}`);
+
+                      return (
+                        <div className="grid grid-cols-2 gap-1.5 text-[10px]">
+                          <div className="p-2 rounded-lg bg-emerald-500/10 border border-emerald-500/25">
+                            <div className="font-bold text-emerald-500 mb-1">加分因素 ({pros.length})</div>
+                            {pros.length > 0 ? (
+                              <ul className="space-y-0.5 text-emerald-600 dark:text-emerald-300 font-mono">
+                                {pros.map((p, i) => <li key={i}>• {p}</li>)}
+                              </ul>
+                            ) : <div className="text-slate-400">無</div>}
+                          </div>
+                          <div className="p-2 rounded-lg bg-rose-500/10 border border-rose-500/25">
+                            <div className="font-bold text-rose-500 mb-1">減分因素 ({cons.length})</div>
+                            {cons.length > 0 ? (
+                              <ul className="space-y-0.5 text-rose-600 dark:text-rose-300 font-mono">
+                                {cons.map((c, i) => <li key={i}>• {c}</li>)}
+                              </ul>
+                            ) : <div className="text-slate-400">無</div>}
+                          </div>
+                        </div>
+                      );
+                    })()}
                     <div className="grid grid-cols-2 gap-1.5 font-mono text-[10px]">
                       <div className="p-1.5 rounded-lg bg-slate-50 dark:bg-slate-900/70">{editingItem.type === 'stock' ? `EPS ${Number(editingItem.currentEps).toFixed(1)}/${Number(editingItem.estEpsOrDiv).toFixed(1)}` : `年配息 ${Number(editingItem.estEpsOrDiv).toFixed(2)}`}</div>
                       <div className="p-1.5 rounded-lg bg-slate-50 dark:bg-slate-900/70">支壓 ${editingItem.supportLevel || '-'} / ${editingItem.resistanceLevel || '-'}</div>
