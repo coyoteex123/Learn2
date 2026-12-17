@@ -89,7 +89,7 @@
     const { useState, useEffect, useMemo, useRef, useCallback } = React;
 
     const STORAGE_KEY = 'tw_quant_iphone_pwa_v2';
-    const APP_VERSION = 'v4.5';
+    const APP_VERSION = 'v4.6';
     const DEFAULT_GAS_URL = 'https://script.google.com/macros/s/AKfycbyX61H_eb-_R3HIbTNktHpTNm9-uN4_K3IsQhty3XfDXXkKiHhBYObkx2ztTKkVwuiwgA/exec';
 
     const BUSINESS_LIGHTS = {
@@ -460,7 +460,7 @@
                   peakPrice: nextPeak,
                   currentEps: curEps,
                   estEpsOrDiv: estEps,
-                  fairPeOrYield: existing?.fairPeOrYield ?? preset?.fairPeOrYield ?? (code.startsWith('00') ? 5 : 16),
+                  fairPeOrYield: Number(row.fairPeOrYield) > 0 ? Number(row.fairPeOrYield) : (existing?.fairPeOrYield ?? preset?.fairPeOrYield ?? (code.startsWith('00') ? 5 : 16)),
                   fcfScore: typeof row.fcfScore === 'number' ? row.fcfScore : (existing?.fcfScore ?? 2.5),
                   yoyGrowth: typeof row.yoyGrowth === 'number' ? row.yoyGrowth : (existing?.yoyGrowth ?? 0),
                   bollingerPctB: typeof row.bollingerPctB === 'number' ? row.bollingerPctB : (existing?.bollingerPctB ?? 0.4),
