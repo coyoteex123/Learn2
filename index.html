@@ -89,7 +89,7 @@
     const { useState, useEffect, useMemo, useRef, useCallback } = React;
 
     const STORAGE_KEY = 'tw_quant_iphone_pwa_v2';
-    const APP_VERSION = 'v4.9';
+    const APP_VERSION = 'v5.0';
     const DEFAULT_GAS_URL = 'https://script.google.com/macros/s/AKfycbyX61H_eb-_R3HIbTNktHpTNm9-uN4_K3IsQhty3XfDXXkKiHhBYObkx2ztTKkVwuiwgA/exec';
 
     const BUSINESS_LIGHTS = {
@@ -1526,19 +1526,9 @@
                             </div>
                           </>
                         ) : (
-                          <>
-                            <span className={editingItem.safetyMarginPct >= 0 ? 'text-emerald-500 font-bold' : 'text-rose-500 font-bold'}>
-                              殖利率 {editingItem.metricVal.toFixed(2)}% {editingItem.safetyMarginPct >= 0 ? '>' : '<'} 目標 {editingItem.fairPeOrYield}%（{editingItem.safetyMarginPct >= 0 ? `低估 ${editingItem.safetyMarginPct.toFixed(1)}%` : `高估 ${Math.abs(editingItem.safetyMarginPct).toFixed(1)}%`}）
-                            </span>
-                            {editingItem.fairPrice > 0 && (
-                              <div className="text-[10.5px] bg-slate-200/60 dark:bg-slate-800/80 px-2 py-1 rounded text-slate-700 dark:text-slate-200">
-                                合理目標價：<span className="font-bold">{Number(editingItem.estEpsOrDiv).toFixed(2)} ÷ {editingItem.fairPeOrYield}% = ${editingItem.fairPrice.toFixed(2)}</span>
-                                <span className={`ml-1.5 font-bold ${editingItem.upsidePct >= 0 ? 'text-emerald-500' : 'text-rose-500'}`}>
-                                  ({editingItem.upsidePct >= 0 ? `潛在空間 +${editingItem.upsidePct.toFixed(1)}%・偏低價` : `溢價 ${Math.abs(editingItem.upsidePct).toFixed(1)}%・偏高價`})
-                                </span>
-                              </div>
-                            )}
-                          </>
+                          <div className="text-slate-400">
+                            殖利率 {editingItem.metricVal.toFixed(2)}%（目標 {editingItem.fairPeOrYield}%）・ETF 不適用目標價低估/高估判斷
+                          </div>
                         )}
                       </div>
                     </div>
@@ -1559,9 +1549,6 @@
                         else if (editingItem.fcfScore <= 2) cons.push(`FCF偏弱 ${editingItem.fcfScore}/5`);
                         if (editingItem.yoyGrowth > 0) pros.push(`成長 +${editingItem.yoyGrowth}%`);
                         else if (editingItem.yoyGrowth < 0) cons.push(`衰退 ${editingItem.yoyGrowth}%`);
-                      } else {
-                        if (editingItem.safetyMarginPct >= 0) pros.push(`殖利率低估 ${editingItem.safetyMarginPct.toFixed(1)}%`);
-                        else cons.push(`殖利率高估 ${Math.abs(editingItem.safetyMarginPct).toFixed(1)}%`);
                       }
                       if (editingItem.techBollPts > 0) pros.push(`布林低檔 +${editingItem.techBollPts}`);
                       else if (editingItem.techBollPts < 0) cons.push(`布林過熱 ${editingItem.techBollPts}`);
