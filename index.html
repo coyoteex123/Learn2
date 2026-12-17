@@ -89,7 +89,7 @@
     const { useState, useEffect, useMemo, useRef, useCallback } = React;
 
     const STORAGE_KEY = 'tw_quant_iphone_pwa_v2';
-    const APP_VERSION = 'v4.2';
+    const APP_VERSION = 'v4.3';
     const DEFAULT_GAS_URL = 'https://script.google.com/macros/s/AKfycbyX61H_eb-_R3HIbTNktHpTNm9-uN4_K3IsQhty3XfDXXkKiHhBYObkx2ztTKkVwuiwgA/exec';
 
     const BUSINESS_LIGHTS = {
@@ -297,6 +297,12 @@
         <line x1="12" y1="21" x2="12" y2="12" /><line x1="12" y1="8" x2="12" y2="3" />
         <line x1="20" y1="21" x2="20" y2="16" /><line x1="20" y1="12" x2="20" y2="3" />
         <line x1="1" y1="14" x2="7" y2="14" /><line x1="9" y1="8" x2="15" y2="8" /><line x1="17" y1="16" x2="23" y2="16" />
+      </svg>
+    );
+
+    const IconBook = () => (
+      <svg className="w-5 h-5" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24">
+        <path strokeLinecap="round" strokeLinejoin="round" d="M12 6.253v13m0-13C10.832 5.477 9.246 5 7.5 5S4.168 5.477 3 6.253v13C4.168 18.477 5.754 18 7.5 18s3.332.477 4.5 1.253m0-13C13.168 5.477 14.754 5 16.5 5c1.747 0 3.332.477 4.5 1.253v13C19.832 18.477 18.247 18 16.5 18c-1.746 0-3.332.477-4.5 1.253" />
       </svg>
     );
 
@@ -1033,7 +1039,7 @@
                                item.kdjK >= 80 ? '高檔過熱' :
                                item.kdjK > item.kdjD ? '偏多向上' : '偏空向下'}
                             </div>
-                            <div className="font-mono text-[9px] text-slate-400">K{Math.round(item.kdjK)} D{Math.round(item.kdjD)}</div>
+                            <div className="font-mono text-[8.5px] text-slate-400 tracking-tight">K{Math.round(item.kdjK)} D{Math.round(item.kdjD)} J{Math.round(item.kdjJ)}</div>
                           </div>
                           <div className="bg-slate-50 dark:bg-slate-900/70 rounded-xl py-1.5 px-1">
                             <div className="text-[10px] text-slate-500 dark:text-slate-400">新聞情緒</div>
@@ -1382,13 +1388,45 @@
                 </section>
               </div>
             )}
+            {activeTab === 'rules' && (
+              <div className="space-y-3 pb-4">
+                <div className="rounded-2xl bg-white dark:bg-iosCard border border-slate-200 dark:border-iosLine p-3.5 space-y-1.5">
+                  <h2 className="text-sm font-bold text-slate-900 dark:text-white">技術面評分條件（基準 50 分）</h2>
+                  <div className="text-[11px] text-slate-600 dark:text-slate-300 space-y-1 leading-relaxed font-mono">
+                    <div>• <strong>布林通道 (%B)：</strong>≤0.25 (<span className="text-emerald-400">+18</span>) / ≥0.85 (<span className="text-rose-400">-20</span>)</div>
+                    <div>• <strong>KDJ 低檔：</strong>K&lt;25 且 K&gt;D (<span className="text-emerald-400">+15</span>) / J&lt;0 (<span className="text-emerald-400">+5</span>)</div>
+                    <div>• <strong>KDJ 高檔：</strong>K&gt;80 且 K&lt;D (<span className="text-rose-400">-18</span>) / J&gt;100 (<span className="text-rose-400">-6</span>)</div>
+                    <div>• <strong>K 線型態：</strong>長紅(<span className="text-emerald-400">+10</span>) / 長下影(<span className="text-emerald-400">+8</span>) / 長上影(<span className="text-rose-400">-8</span>) / 長黑(<span className="text-rose-400">-10</span>)</div>
+                    <div>• <strong>20日支撐壓力：</strong>突破前高(<span className="text-emerald-400">+8</span>) / 回測支撐(<span className="text-emerald-400">+8</span>) / 遇壓(<span className="text-rose-400">-6</span>) / 跌破(<span className="text-rose-400">-10</span>)</div>
+                  </div>
+                </div>
+
+                <div className="rounded-2xl bg-white dark:bg-iosCard border border-slate-200 dark:border-iosLine p-3.5 space-y-1.5">
+                  <h2 className="text-sm font-bold text-sky-500 dark:text-sky-300">基本面與消息面條件</h2>
+                  <div className="text-[11px] text-slate-600 dark:text-slate-300 space-y-1 leading-relaxed">
+                    <div>• <strong>基本面：</strong>估值安全邊際(45%) + 現金流 FCF(30%) + 營收成長(25%)。</div>
+                    <div>• <strong>消息面：</strong>基準 50 分 + 近 7 日新聞情緒×0.5（限 0~100）。若新聞偏多(&gt;20)但 %B&gt;0.85，降為 <strong>35 分（利多出盡警戒）</strong>。</div>
+                  </div>
+                </div>
+
+                <div className="rounded-2xl bg-white dark:bg-iosCard border border-indigo-500/30 p-3.5 space-y-1.5">
+                  <h2 className="text-sm font-bold text-indigo-500 dark:text-indigo-300">核心 vs 衛星 買賣與減碼規則</h2>
+                  <div className="text-[11px] text-slate-600 dark:text-slate-300 space-y-1 leading-relaxed">
+                    <div>• <strong>核心部位：</strong>基本面權重 ×1.25、買進門檻 -3 分。取消短線技術停利，<strong>僅超過目標配置 +5%</strong> 才再平衡減碼。</div>
+                    <div>• <strong>衛星部位：</strong>技術面權重 ×1.25、買進門檻 +3 分。觸發 <strong>%B≥0.92、K≥85死叉、J≥105 或跌破移動停利線</strong> 立即減碼。</div>
+                    <div>• <strong>買進門檻：</strong>目前設定 {minScore} 分（依景氣燈號動態調整：{(BUSINESS_LIGHTS[businessLight] || BUSINESS_LIGHTS.green).label} {(BUSINESS_LIGHTS[businessLight] || BUSINESS_LIGHTS.green).minScoreAdjust >= 0 ? `+${(BUSINESS_LIGHTS[businessLight] || BUSINESS_LIGHTS.green).minScoreAdjust}` : (BUSINESS_LIGHTS[businessLight] || BUSINESS_LIGHTS.green).minScoreAdjust} 分）。</div>
+                  </div>
+                </div>
+              </div>
+            )}
           </main>
 
-          <nav className="fixed bottom-0 left-1/2 -translate-x-1/2 w-full max-w-md z-30 bg-white/95 dark:bg-slate-950/95 backdrop-blur-lg border-t border-slate-200 dark:border-iosLine safe-bottom-bar grid grid-cols-3">
+          <nav className="fixed bottom-0 left-1/2 -translate-x-1/2 w-full max-w-md z-30 bg-white/95 dark:bg-slate-950/95 backdrop-blur-lg border-t border-slate-200 dark:border-iosLine safe-bottom-bar grid grid-cols-4">
             {[
               { id: 'portfolio', label: '庫存與買賣', icon: <IconWallet /> },
               { id: 'orders', label: '下單清單', icon: <IconChecklist /> },
-              { id: 'settings', label: '追蹤與權重', icon: <IconSliders /> }
+              { id: 'settings', label: '追蹤與權重', icon: <IconSliders /> },
+              { id: 'rules', label: '評分準則', icon: <IconBook /> }
             ].map((tab) => (
               <button
                 key={tab.id}
@@ -1405,127 +1443,90 @@
           </nav>
 
           {editingItem && (
-            <div className="fixed inset-0 z-40 bg-black/70 backdrop-blur-xs flex items-end justify-center" onClick={() => setEditingId(null)}>
-              <div className="w-full max-w-md bg-white dark:bg-iosCard border-t border-slate-200 dark:border-iosLine rounded-t-3xl p-5 max-h-[88vh] overflow-y-auto space-y-4 safe-bottom-bar" onClick={(e) => e.stopPropagation()}>
-                <div className="flex items-center justify-between">
-                  <div>
-                    <h3 className="text-base font-extrabold text-slate-900 dark:text-white">{editingItem.ticker} {editingItem.name}</h3>
-                    <p className="text-xs text-slate-500 dark:text-slate-400">{editingItem.newsTitle || '客觀數據由雲端自動抓取'}</p>
+            <div className="fixed inset-0 z-40 bg-black/75 backdrop-blur-xs flex items-center justify-center p-4" onClick={() => setEditingId(null)}>
+              <div className="w-full max-w-sm bg-white dark:bg-iosCard border border-slate-200 dark:border-iosLine rounded-2xl max-h-[78vh] flex flex-col overflow-hidden shadow-2xl" onClick={(e) => e.stopPropagation()}>
+                <div className="shrink-0 flex items-center justify-between px-4 py-2.5 border-b border-slate-200 dark:border-iosLine bg-slate-50/90 dark:bg-slate-900/90">
+                  <div className="min-w-0 pr-2">
+                    <h3 className="text-sm font-extrabold text-slate-900 dark:text-white truncate">{editingItem.ticker} {editingItem.name}</h3>
+                    <p className="text-[10px] text-slate-500 dark:text-slate-400 truncate">{editingItem.newsTitle || '客觀數據由雲端自動抓取'}</p>
                   </div>
-                  <button type="button" onClick={() => setEditingId(null)} className="min-w-[44px] min-h-[44px] rounded-xl bg-slate-100 dark:bg-slate-800 font-bold">✕</button>
+                  <button type="button" onClick={() => setEditingId(null)} className="shrink-0 w-9 h-9 rounded-xl bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-200 font-bold text-sm flex items-center justify-center active:scale-95">✕</button>
                 </div>
 
-                {((editingItem.actionType === 'buy' && editingItem.buyShares > 0) || (editingItem.actionType === 'trim' && editingItem.trimShares > 0)) && (
-                  <button
-                    type="button"
-                    onClick={() => handleSimulateExecute(editingItem)}
-                    className={`w-full min-h-[48px] rounded-2xl text-sm font-extrabold text-white shadow-md ${editingItem.actionType === 'buy' ? 'bg-emerald-600' : 'bg-rose-600'}`}
-                  >
-                    {editingItem.actionType === 'buy'
-                      ? `執行買進 ${formatLotsAndShares(editingItem.buyShares)}`
-                      : `執行減碼 ${formatLotsAndShares(editingItem.trimShares)}`}
-                  </button>
-                )}
-
-                <div className="flex items-center justify-between p-2.5 rounded-xl bg-slate-50 dark:bg-slate-900/80 border border-iosLine text-xs">
-                  <span className="font-bold text-slate-600 dark:text-slate-300">部位定位（點擊切換）</span>
-                  <div className="grid grid-cols-2 gap-1.5">
+                <div className="p-3 overflow-y-auto space-y-2.5 text-[11px]">
+                  {((editingItem.actionType === 'buy' && editingItem.buyShares > 0) || (editingItem.actionType === 'trim' && editingItem.trimShares > 0)) && (
                     <button
                       type="button"
-                      onClick={() => updateHoldingField(editingItem.id, 'role', 'core')}
-                      className={`px-3 py-1.5 rounded-lg font-bold transition ${
-                        editingItem.role === 'core'
-                          ? 'bg-indigo-600 text-white'
-                          : 'bg-slate-200 dark:bg-slate-800 text-slate-500'
-                      }`}
+                      onClick={() => handleSimulateExecute(editingItem)}
+                      className={`w-full min-h-[38px] rounded-xl text-xs font-extrabold text-white shadow-sm ${editingItem.actionType === 'buy' ? 'bg-emerald-600' : 'bg-rose-600'}`}
                     >
-                      核心（抱緊複利）
+                      {editingItem.actionType === 'buy'
+                        ? `執行買進 ${formatLotsAndShares(editingItem.buyShares)}`
+                        : `執行減碼 ${formatLotsAndShares(editingItem.trimShares)}`}
                     </button>
-                    <button
-                      type="button"
-                      onClick={() => updateHoldingField(editingItem.id, 'role', 'satellite')}
-                      className={`px-3 py-1.5 rounded-lg font-bold transition ${
-                        editingItem.role === 'satellite'
-                          ? 'bg-amber-500 text-slate-950'
-                          : 'bg-slate-200 dark:bg-slate-800 text-slate-500'
-                      }`}
-                    >
-                      衛星（波段停利）
-                    </button>
-                  </div>
-                </div>
+                  )}
 
-                <div className="grid grid-cols-2 gap-3 text-xs">
-                  <label className="space-y-1">
-                    <span className="text-slate-500">持有股數</span>
-                    <input type="number" step="100" min="0" value={editingItem.shares} onChange={(e) => updateHoldingField(editingItem.id, 'shares', Math.max(0, Number(e.target.value)))} className="w-full min-h-[44px] px-3 rounded-xl bg-slate-100 dark:bg-slate-900 border border-iosLine font-mono font-bold" />
-                  </label>
-                  <label className="space-y-1">
-                    <span className="text-slate-500">目標配置 %</span>
-                    <input type="number" step="1" min="0" max="100" value={editingItem.targetPct} onChange={(e) => updateHoldingField(editingItem.id, 'targetPct', Math.max(0, Math.min(100, Number(e.target.value))))} className="w-full min-h-[44px] px-3 rounded-xl bg-slate-100 dark:bg-slate-900 border border-iosLine font-mono font-bold" />
-                  </label>
-                  <label className="space-y-1">
-                    <span className="text-slate-500">{editingItem.type === 'stock' ? '預估 EPS (元)' : '近一年累積配息 (元)'}</span>
-                    <input type="number" step="0.01" min="0" value={editingItem.estEpsOrDiv} onChange={(e) => updateHoldingField(editingItem.id, 'estEpsOrDiv', Math.max(0, Number(e.target.value)))} className="w-full min-h-[44px] px-3 rounded-xl bg-slate-100 dark:bg-slate-900 border border-iosLine font-mono font-bold text-emerald-400" />
-                  </label>
-                  <label className="space-y-1">
-                    <span className="text-slate-500">{editingItem.type === 'stock' ? '合理本益比 (倍)' : '目標殖利率 (%)'}</span>
-                    <input type="number" step="0.5" min="0.5" value={editingItem.fairPeOrYield} onChange={(e) => updateHoldingField(editingItem.id, 'fairPeOrYield', Math.max(0.5, Number(e.target.value)))} className="w-full min-h-[44px] px-3 rounded-xl bg-slate-100 dark:bg-slate-900 border border-iosLine font-mono font-bold text-sky-400" />
-                  </label>
-                </div>
-
-                <div className="space-y-2 text-xs pt-2 border-t border-iosLine">
-                  <div className="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-900/70 space-y-1">
-                    <div className="font-bold text-sky-400">
-                      基本面：{editingItem.fundScore.toFixed(0)}分 = 估值 {editingItem.fundValPts.toFixed(1)} + 現金流 {editingItem.fundFcfPts.toFixed(1)} + 成長 {editingItem.fundGrowthPts.toFixed(1)}
-                    </div>
-                    <div className="text-[11px] text-slate-400 font-mono">
-                      {editingItem.type === 'stock'
-                        ? `預估PE ${editingItem.metricVal.toFixed(1)}x (安全邊際 ${editingItem.safetyMarginPct.toFixed(0)}%)・FCF ${editingItem.fcfScore}/5・成長 ${editingItem.yoyGrowth}%`
-                        : `預估殖利率 ${editingItem.metricVal.toFixed(2)}% (目標 ${editingItem.fairPeOrYield}%)・FCF ${editingItem.fcfScore}/5`}
-                    </div>
-                  </div>
-
-                  <div className="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-900/70 space-y-1">
-                    <div className="font-bold text-emerald-400">
-                      技術面：{editingItem.techScore.toFixed(0)}分 = 基準50 {editingItem.techBollPts >= 0 ? `+ 布林${editingItem.techBollPts}` : `- 布林${Math.abs(editingItem.techBollPts)}`} {editingItem.techKdjPts >= 0 ? `+ KDJ${editingItem.techKdjPts}` : `- KDJ${Math.abs(editingItem.techKdjPts)}`} {editingItem.techKlinePts >= 0 ? `+ K線${editingItem.techKlinePts}` : `- K線${Math.abs(editingItem.techKlinePts)}`} {editingItem.techSrPts >= 0 ? `+ 支壓${editingItem.techSrPts}` : `- 支壓${Math.abs(editingItem.techSrPts)}`}
-                    </div>
-                    <div className="text-[11px] text-slate-400 font-mono">
-                      %B {(editingItem.bollingerPctB * 100).toFixed(0)}%・K{Math.round(editingItem.kdjK)}/D{Math.round(editingItem.kdjD)}/J{Math.round(editingItem.kdjJ)}・{editingItem.klinePattern}・{editingItem.srStatus}
-                    </div>
-                  </div>
-
-                  <div className="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-900/70 space-y-1">
-                    <div className="font-bold text-amber-400">
-                      消息面：{editingItem.newsScoreNorm.toFixed(0)}分 = {editingItem.newsOverheatOverride ? '利多出盡警戒覆寫 (35)' : `基準50 ${editingItem.newsRawDelta >= 0 ? `+ 情緒${editingItem.newsRawDelta.toFixed(1)}` : `- 情緒${Math.abs(editingItem.newsRawDelta).toFixed(1)}`}`} ({editingItem.newsTag})
-                    </div>
-                    <div className="text-[11px] text-slate-400 font-mono">
-                      客觀總分 {editingItem.score.toFixed(1)}分 = ({editingItem.fundScore.toFixed(0)}×{editingItem.effFundW.toFixed(0)} + {editingItem.techScore.toFixed(0)}×{editingItem.effTechW.toFixed(0)} + {editingItem.newsScoreNorm.toFixed(0)}×{editingItem.effNewsW.toFixed(0)}) ÷ {editingItem.effWSum.toFixed(0)} [{editingItem.role === 'core' ? '核心加權' : '衛星加權'}]
+                  <div className="flex items-center justify-between p-2 rounded-xl bg-slate-50 dark:bg-slate-900/80 border border-iosLine">
+                    <span className="font-bold text-slate-600 dark:text-slate-300">部位定位</span>
+                    <div className="grid grid-cols-2 gap-1">
+                      <button type="button" onClick={() => updateHoldingField(editingItem.id, 'role', 'core')} className={`px-2.5 py-1 rounded-lg font-bold transition ${editingItem.role === 'core' ? 'bg-indigo-600 text-white' : 'bg-slate-200 dark:bg-slate-800 text-slate-500'}`}>核心</button>
+                      <button type="button" onClick={() => updateHoldingField(editingItem.id, 'role', 'satellite')} className={`px-2.5 py-1 rounded-lg font-bold transition ${editingItem.role === 'satellite' ? 'bg-amber-500 text-slate-950' : 'bg-slate-200 dark:bg-slate-800 text-slate-500'}`}>衛星</button>
                     </div>
                   </div>
 
                   <div className="grid grid-cols-2 gap-2">
-                    <div className="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-900/70">{editingItem.type === 'stock' ? `EPS：現 ${Number(editingItem.currentEps).toFixed(1)} / 預估 ${Number(editingItem.estEpsOrDiv).toFixed(1)}` : `配息：${Number(editingItem.estEpsOrDiv).toFixed(2)}`}</div>
-                    <div className="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-900/70">支撐/壓力：${editingItem.supportLevel || '-'} / ${editingItem.resistanceLevel || '-'}</div>
+                    <label className="space-y-0.5">
+                      <span className="text-[10px] text-slate-500">持有股數</span>
+                      <input type="number" step="100" min="0" value={editingItem.shares} onChange={(e) => updateHoldingField(editingItem.id, 'shares', Math.max(0, Number(e.target.value)))} className="w-full h-9 px-2.5 rounded-lg bg-slate-100 dark:bg-slate-900 border border-iosLine font-mono font-bold text-xs" />
+                    </label>
+                    <label className="space-y-0.5">
+                      <span className="text-[10px] text-slate-500">目標配置 %</span>
+                      <input type="number" step="1" min="0" max="100" value={editingItem.targetPct} onChange={(e) => updateHoldingField(editingItem.id, 'targetPct', Math.max(0, Math.min(100, Number(e.target.value))))} className="w-full h-9 px-2.5 rounded-lg bg-slate-100 dark:bg-slate-900 border border-iosLine font-mono font-bold text-xs" />
+                    </label>
+                    <label className="space-y-0.5">
+                      <span className="text-[10px] text-slate-500">{editingItem.type === 'stock' ? '預估 EPS (元)' : '近一年累積配息 (元)'}</span>
+                      <input type="number" step="0.01" min="0" value={editingItem.estEpsOrDiv} onChange={(e) => updateHoldingField(editingItem.id, 'estEpsOrDiv', Math.max(0, Number(e.target.value)))} className="w-full h-9 px-2.5 rounded-lg bg-slate-100 dark:bg-slate-900 border border-iosLine font-mono font-bold text-xs text-emerald-400" />
+                    </label>
+                    <label className="space-y-0.5">
+                      <span className="text-[10px] text-slate-500">{editingItem.type === 'stock' ? '合理本益比 (倍)' : '目標殖利率 (%)'}</span>
+                      <input type="number" step="0.5" min="0.5" value={editingItem.fairPeOrYield} onChange={(e) => updateHoldingField(editingItem.id, 'fairPeOrYield', Math.max(0.5, Number(e.target.value)))} className="w-full h-9 px-2.5 rounded-lg bg-slate-100 dark:bg-slate-900 border border-iosLine font-mono font-bold text-xs text-sky-400" />
+                    </label>
                   </div>
-                  <div className="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-900/70">
-                    波段高點：${editingItem.peakPrice} {editingItem.role === 'core' ? '（核心部位・不啟用短線移動停利）' : `（衛星移動停利線：$${(editingItem.peakPrice * (editingItem.type === 'stock' ? 0.9 : 0.94)).toFixed(2)}）`}
-                  </div>
-                </div>
 
-                <button
-                  type="button"
-                  onClick={() => {
-                    const nextList = holdings.filter((h) => h.id !== editingItem.id);
-                    setHoldings(nextList);
-                    saveHoldingsToGas(sheetSourceUrl, nextList);
-                    setEditingId(null);
-                    showToast(`已移除 ${editingItem.ticker}`);
-                  }}
-                  className="w-full min-h-[44px] rounded-xl bg-rose-500/15 border border-rose-500/30 text-xs font-bold text-rose-500"
-                >
-                  從庫存中移除此標的
-                </button>
+                  <div className="space-y-1.5 pt-1 border-t border-iosLine text-[10.5px] leading-snug">
+                    <div className="p-2 rounded-lg bg-slate-50 dark:bg-slate-900/70">
+                      <div className="font-bold text-sky-400">基本面：{editingItem.fundScore.toFixed(0)}分（估值{editingItem.fundValPts.toFixed(0)} + FCF{editingItem.fundFcfPts.toFixed(0)} + 成長{editingItem.fundGrowthPts.toFixed(0)}）</div>
+                      <div className="text-slate-400 font-mono">
+                        {editingItem.type === 'stock' ? `PE ${editingItem.metricVal.toFixed(1)}x・FCF ${editingItem.fcfScore}/5・成長 ${editingItem.yoyGrowth}%` : `殖利率 ${editingItem.metricVal.toFixed(2)}% (目標 ${editingItem.fairPeOrYield}%)`}
+                      </div>
+                    </div>
+                    <div className="p-2 rounded-lg bg-slate-50 dark:bg-slate-900/70">
+                      <div className="font-bold text-emerald-400">技術面：{editingItem.techScore.toFixed(0)}分（基準50 + 布林{editingItem.techBollPts} + KDJ{editingItem.techKdjPts} + K線{editingItem.techKlinePts} + 支壓{editingItem.techSrPts}）</div>
+                      <div className="text-slate-400 font-mono">%B {(editingItem.bollingerPctB * 100).toFixed(0)}%・K{Math.round(editingItem.kdjK)}/D{Math.round(editingItem.kdjD)}/J{Math.round(editingItem.kdjJ)}・{editingItem.klinePattern}・{editingItem.srStatus}</div>
+                    </div>
+                    <div className="p-2 rounded-lg bg-slate-50 dark:bg-slate-900/70">
+                      <div className="font-bold text-amber-400">消息面：{editingItem.newsScoreNorm.toFixed(0)}分（{editingItem.newsTag}）・總分 {editingItem.score.toFixed(1)}分</div>
+                    </div>
+                    <div className="grid grid-cols-2 gap-1.5 font-mono text-[10px]">
+                      <div className="p-1.5 rounded-lg bg-slate-50 dark:bg-slate-900/70">{editingItem.type === 'stock' ? `EPS ${Number(editingItem.currentEps).toFixed(1)}/${Number(editingItem.estEpsOrDiv).toFixed(1)}` : `年配息 ${Number(editingItem.estEpsOrDiv).toFixed(2)}`}</div>
+                      <div className="p-1.5 rounded-lg bg-slate-50 dark:bg-slate-900/70">支壓 ${editingItem.supportLevel || '-'} / ${editingItem.resistanceLevel || '-'}</div>
+                    </div>
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const nextList = holdings.filter((h) => h.id !== editingItem.id);
+                      setHoldings(nextList);
+                      saveHoldingsToGas(sheetSourceUrl, nextList);
+                      setEditingId(null);
+                      showToast(`已移除 ${editingItem.ticker}`);
+                    }}
+                    className="w-full h-9 rounded-xl bg-rose-500/15 border border-rose-500/30 text-[11px] font-bold text-rose-500"
+                  >
+                    從庫存中移除此標的
+                  </button>
+                </div>
               </div>
             </div>
           )}
