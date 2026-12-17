@@ -89,7 +89,7 @@
     const { useState, useEffect, useMemo, useRef, useCallback } = React;
 
     const STORAGE_KEY = 'tw_quant_iphone_pwa_v2';
-    const APP_VERSION = 'v4.6';
+    const APP_VERSION = 'v4.7';
     const DEFAULT_GAS_URL = 'https://script.google.com/macros/s/AKfycbyX61H_eb-_R3HIbTNktHpTNm9-uN4_K3IsQhty3XfDXXkKiHhBYObkx2ztTKkVwuiwgA/exec';
 
     const BUSINESS_LIGHTS = {
@@ -1500,8 +1500,19 @@
                   <div className="space-y-1.5 pt-1 border-t border-iosLine text-[10.5px] leading-snug">
                     <div className="p-2 rounded-lg bg-slate-50 dark:bg-slate-900/70">
                       <div className="font-bold text-sky-400">基本面：{editingItem.fundScore.toFixed(0)}分（估值{editingItem.fundValPts.toFixed(0)} + FCF{editingItem.fundFcfPts.toFixed(0)} + 成長{editingItem.fundGrowthPts.toFixed(0)}）</div>
-                      <div className="text-slate-400 font-mono">
-                        {editingItem.type === 'stock' ? `PE ${editingItem.metricVal.toFixed(1)}x・FCF ${editingItem.fcfScore}/5・成長 ${editingItem.yoyGrowth}%` : `殖利率 ${editingItem.metricVal.toFixed(2)}% (目標 ${editingItem.fairPeOrYield}%)`}
+                      <div className="font-mono flex flex-wrap items-center gap-x-1.5">
+                        {editingItem.type === 'stock' ? (
+                          <>
+                            <span className={editingItem.safetyMarginPct >= 0 ? 'text-emerald-500 font-bold' : 'text-rose-500 font-bold'}>
+                              PE {editingItem.metricVal.toFixed(1)}x {editingItem.safetyMarginPct >= 0 ? '<' : '>'} 合理 {editingItem.fairPeOrYield}x（{editingItem.safetyMarginPct >= 0 ? `低估 ${editingItem.safetyMarginPct.toFixed(1)}%` : `高估 ${Math.abs(editingItem.safetyMarginPct).toFixed(1)}%`}）
+                            </span>
+                            <span className="text-slate-400">・FCF {editingItem.fcfScore}/5・成長 {editingItem.yoyGrowth}%</span>
+                          </>
+                        ) : (
+                          <span className={editingItem.safetyMarginPct >= 0 ? 'text-emerald-500 font-bold' : 'text-rose-500 font-bold'}>
+                            殖利率 {editingItem.metricVal.toFixed(2)}% {editingItem.safetyMarginPct >= 0 ? '>' : '<'} 目標 {editingItem.fairPeOrYield}%（{editingItem.safetyMarginPct >= 0 ? `低估 ${editingItem.safetyMarginPct.toFixed(1)}%` : `高估 ${Math.abs(editingItem.safetyMarginPct).toFixed(1)}%`}）
+                          </span>
+                        )}
                       </div>
                     </div>
                     <div className="p-2 rounded-lg bg-slate-50 dark:bg-slate-900/70">
