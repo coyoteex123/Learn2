@@ -89,7 +89,7 @@
     const { useState, useEffect, useMemo, useRef, useCallback } = React;
 
     const STORAGE_KEY = 'tw_quant_iphone_pwa_v2';
-    const APP_VERSION = 'v4.8';
+    const APP_VERSION = 'v4.9';
     const DEFAULT_GAS_URL = 'https://script.google.com/macros/s/AKfycbyX61H_eb-_R3HIbTNktHpTNm9-uN4_K3IsQhty3XfDXXkKiHhBYObkx2ztTKkVwuiwgA/exec';
 
     const BUSINESS_LIGHTS = {
@@ -704,6 +704,15 @@
             dayChangePct,
             metricVal,
             safetyMarginPct,
+            fairPrice: h.type === 'stock'
+              ? (h.estEpsOrDiv > 0 ? h.estEpsOrDiv : (h.currentEps > 0 ? h.currentEps : 1)) * (h.fairPeOrYield > 0 ? h.fairPeOrYield : 20)
+              : (h.fairPeOrYield > 0 ? (h.estEpsOrDiv / (h.fairPeOrYield / 100)) : 0),
+            upsidePct: (() => {
+              const fp = h.type === 'stock'
+                ? (h.estEpsOrDiv > 0 ? h.estEpsOrDiv : (h.currentEps > 0 ? h.currentEps : 1)) * (h.fairPeOrYield > 0 ? h.fairPeOrYield : 20)
+                : (h.fairPeOrYield > 0 ? (h.estEpsOrDiv / (h.fairPeOrYield / 100)) : 0);
+              return safePrice > 0 && fp > 0 ? ((fp - safePrice) / safePrice) * 100 : 0;
+            })(),
             score,
             fundScore,
             fundValPts,
@@ -1500,18 +1509,36 @@
                   <div className="space-y-1.5 pt-1 border-t border-iosLine text-[10.5px] leading-snug">
                     <div className="p-2 rounded-lg bg-slate-50 dark:bg-slate-900/70">
                       <div className="font-bold text-sky-400">基本面：{editingItem.fundScore.toFixed(0)}分（估值{editingItem.fundValPts.toFixed(0)} + FCF{editingItem.fundFcfPts.toFixed(0)} + 成長{editingItem.fundGrowthPts.toFixed(0)}）</div>
-                      <div className="font-mono flex flex-wrap items-center gap-x-1.5">
+                      <div className="font-mono space-y-1">
                         {editingItem.type === 'stock' ? (
                           <>
-                            <span className={editingItem.safetyMarginPct >= 0 ? 'text-emerald-500 font-bold' : 'text-rose-500 font-bold'}>
-                              PE {editingItem.metricVal.toFixed(1)}x {editingItem.safetyMarginPct >= 0 ? '<' : '>'} 合理 {editingItem.fairPeOrYield}x（{editingItem.safetyMarginPct >= 0 ? `低估 ${editingItem.safetyMarginPct.toFixed(1)}%` : `高估 ${Math.abs(editingItem.safetyMarginPct).toFixed(1)}%`}）
-                            </span>
-                            <span className="text-slate-400">・FCF {editingItem.fcfScore}/5・成長 {editingItem.yoyGrowth}%</span>
+                            <div className="flex flex-wrap items-center gap-x-1.5">
+                              <span className={editingItem.safetyMarginPct >= 0 ? 'text-emerald-500 font-bold' : 'text-rose-500 font-bold'}>
+                                PE {editingItem.metricVal.toFixed(1)}x {editingItem.safetyMarginPct >= 0 ? '<' : '>'} 合理 {editingItem.fairPeOrYield}x（{editingItem.safetyMarginPct >= 0 ? `低估 ${editingItem.safetyMarginPct.toFixed(1)}%` : `高估 ${Math.abs(editingItem.safetyMarginPct).toFixed(1)}%`}）
+                              </span>
+                              <span className="text-slate-400">・FCF {editingItem.fcfScore}/5・成長 {editingItem.yoyGrowth}%</span>
+                            </div>
+                            <div className="text-[10.5px] bg-slate-200/60 dark:bg-slate-800/80 px-2 py-1 rounded text-slate-700 dark:text-slate-200">
+                              合理目標價：<span className="font-bold">{editingItem.fairPeOrYield} × {Number(editingItem.estEpsOrDiv).toFixed(1)} = ${Math.round(editingItem.fairPrice).toLocaleString()}</span>
+                              <span className={`ml-1.5 font-bold ${editingItem.upsidePct >= 0 ? 'text-emerald-500' : 'text-rose-500'}`}>
+                                ({editingItem.upsidePct >= 0 ? `潛在空間 +${editingItem.upsidePct.toFixed(1)}%・偏低價` : `溢價 ${Math.abs(editingItem.upsidePct).toFixed(1)}%・偏高價`})
+                              </span>
+                            </div>
                           </>
                         ) : (
-                          <span className={editingItem.safetyMarginPct >= 0 ? 'text-emerald-500 font-bold' : 'text-rose-500 font-bold'}>
-                            殖利率 {editingItem.metricVal.toFixed(2)}% {editingItem.safetyMarginPct >= 0 ? '>' : '<'} 目標 {editingItem.fairPeOrYield}%（{editingItem.safetyMarginPct >= 0 ? `低估 ${editingItem.safetyMarginPct.toFixed(1)}%` : `高估 ${Math.abs(editingItem.safetyMarginPct).toFixed(1)}%`}）
-                          </span>
+                          <>
+                            <span className={editingItem.safetyMarginPct >= 0 ? 'text-emerald-500 font-bold' : 'text-rose-500 font-bold'}>
+                              殖利率 {editingItem.metricVal.toFixed(2)}% {editingItem.safetyMarginPct >= 0 ? '>' : '<'} 目標 {editingItem.fairPeOrYield}%（{editingItem.safetyMarginPct >= 0 ? `低估 ${editingItem.safetyMarginPct.toFixed(1)}%` : `高估 ${Math.abs(editingItem.safetyMarginPct).toFixed(1)}%`}）
+                            </span>
+                            {editingItem.fairPrice > 0 && (
+                              <div className="text-[10.5px] bg-slate-200/60 dark:bg-slate-800/80 px-2 py-1 rounded text-slate-700 dark:text-slate-200">
+                                合理目標價：<span className="font-bold">{Number(editingItem.estEpsOrDiv).toFixed(2)} ÷ {editingItem.fairPeOrYield}% = ${editingItem.fairPrice.toFixed(2)}</span>
+                                <span className={`ml-1.5 font-bold ${editingItem.upsidePct >= 0 ? 'text-emerald-500' : 'text-rose-500'}`}>
+                                  ({editingItem.upsidePct >= 0 ? `潛在空間 +${editingItem.upsidePct.toFixed(1)}%・偏低價` : `溢價 ${Math.abs(editingItem.upsidePct).toFixed(1)}%・偏高價`})
+                                </span>
+                              </div>
+                            )}
+                          </>
                         )}
                       </div>
                     </div>
