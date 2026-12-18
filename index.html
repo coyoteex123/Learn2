@@ -89,7 +89,7 @@
     const { useState, useEffect, useMemo, useRef, useCallback } = React;
 
     const STORAGE_KEY = 'tw_quant_iphone_pwa_v2';
-    const APP_VERSION = 'v5.0';
+    const APP_VERSION = 'v5.1';
     const DEFAULT_GAS_URL = 'https://script.google.com/macros/s/AKfycbyX61H_eb-_R3HIbTNktHpTNm9-uN4_K3IsQhty3XfDXXkKiHhBYObkx2ztTKkVwuiwgA/exec';
 
     const BUSINESS_LIGHTS = {
@@ -584,7 +584,13 @@
 
           // 技術面：布林 %B + KDJ(9,3,3) + K線型態 + 支撐壓力
           const techBasePts = 50;
-          const techBollPts = safePctB <= 0.25 ? 18 : safePctB >= 0.85 ? -20 : 0;
+          // 跌深買進加上右側確認（避免接刀）：%B <= 0.25 需搭配 K>D 或長下影線/長紅(klineScore >= 8) 才給 +18；否則僅給 +6 觀察
+          const hasReversalConfirm = kdjK > kdjD || klineScore >= 8;
+          const techBollPts = safePctB <= 0.25
+            ? (hasReversalConfirm ? 18 : 6)
+            : safePctB >= 0.85
+            ? -20
+            : 0;
           let techKdjPts = 0;
           if (kdjK < 25 && kdjK > kdjD) techKdjPts += 15;
           if (kdjJ < 0) techKdjPts += 5;
@@ -1329,7 +1335,7 @@
                       </div>
                       <div>
                         <strong className="text-emerald-500 dark:text-emerald-300">2. 技術面 (布林%B / KDJ / K線 / 支撐壓力)：</strong>
-                        基準50分；%B≤0.25(+18)、%B≥0.85(-20)；KDJ(K&lt;25金叉 +15, J&lt;0 +5；K&gt;80死叉 -18, J&gt;100 -6)；K線型態(±10)；近20日支撐壓力（回測支撐/突破前高 +8，遇壓 -6，跌破支撐 -10）。
+                        基準50分；%B≤0.25(右側止穩+18/未止穩+6)、%B≥0.85(-20)；KDJ(K&lt;25金叉 +15, J&lt;0 +5；K&gt;80死叉 -18, J&gt;100 -6)；K線型態(±10)；近20日支撐壓力（回測支撐/突破前高 +8，遇壓 -6，跌破支撐 -10）。
                       </div>
                       <div>
                         <strong className="text-amber-500 dark:text-amber-300">3. 消息面 (近7日新聞情緒)：</strong>
@@ -1406,7 +1412,7 @@
                 <div className="rounded-2xl bg-white dark:bg-iosCard border border-slate-200 dark:border-iosLine p-3.5 space-y-1.5">
                   <h2 className="text-sm font-bold text-slate-900 dark:text-white">技術面評分條件（基準 50 分）</h2>
                   <div className="text-[11px] text-slate-600 dark:text-slate-300 space-y-1 leading-relaxed font-mono">
-                    <div>• <strong>布林通道 (%B)：</strong>≤0.25 (<span className="text-emerald-400">+18</span>) / ≥0.85 (<span className="text-rose-400">-20</span>)</div>
+                    <div>• <strong>布林通道 (%B)：</strong>≤0.25 且右側止穩(K&gt;D或長下影/紅K) (<span className="text-emerald-400">+18</span>)，未止穩 (<span className="text-emerald-400">+6</span>) / ≥0.85 (<span className="text-rose-400">-20</span>)</div>
                     <div>• <strong>KDJ 低檔：</strong>K&lt;25 且 K&gt;D (<span className="text-emerald-400">+15</span>) / J&lt;0 (<span className="text-emerald-400">+5</span>)</div>
                     <div>• <strong>KDJ 高檔：</strong>K&gt;80 且 K&lt;D (<span className="text-rose-400">-18</span>) / J&gt;100 (<span className="text-rose-400">-6</span>)</div>
                     <div>• <strong>K 線型態：</strong>長紅(<span className="text-emerald-400">+10</span>) / 長下影(<span className="text-emerald-400">+8</span>) / 長上影(<span className="text-rose-400">-8</span>) / 長黑(<span className="text-rose-400">-10</span>)</div>
