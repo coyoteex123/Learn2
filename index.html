@@ -89,7 +89,7 @@
     const { useState, useEffect, useMemo, useRef, useCallback } = React;
 
     const STORAGE_KEY = 'tw_quant_iphone_pwa_v2';
-    const APP_VERSION = 'v5.2';
+    const APP_VERSION = 'v5.3';
     const DEFAULT_GAS_URL = 'https://script.google.com/macros/s/AKfycbyX61H_eb-_R3HIbTNktHpTNm9-uN4_K3IsQhty3XfDXXkKiHhBYObkx2ztTKkVwuiwgA/exec';
 
     const BUSINESS_LIGHTS = {
@@ -1402,8 +1402,8 @@
                         (基本面×{weights.fundamental} + 技術×{weights.tech} + 消息×{weights.news}) ÷ {(weights.fundamental + weights.tech + weights.news) || 100}
                       </div>
                       <div>
-                        <strong className="text-sky-500 dark:text-sky-300">1. 基本面 (預估EPS/FCF/成長)：</strong>
-                        以市場預估EPS計算預估PE安全邊際(45%) + 自由現金流評級(30%) + 營收成長(25%)。若無市場預估則自動以目前EPS替代。
+                        <strong className="text-sky-500 dark:text-sky-300">1. 基本面 (便宜度/現金流/成長力)：</strong>
+                        股價便宜度＝用預估EPS算本益比與合理倍數比較(滿分45) ＋ 賺錢現金流＝自由現金流FCF體質(滿分30) ＋ 公司成長力＝營收年增率(滿分25)。若無市場預估則以目前EPS替代。
                       </div>
                       <div>
                         <strong className="text-emerald-500 dark:text-emerald-300">2. 技術面 (布林%B / KDJ / K線 / 支撐壓力)：</strong>
@@ -1495,7 +1495,7 @@
                 <div className="rounded-2xl bg-white dark:bg-iosCard border border-slate-200 dark:border-iosLine p-3.5 space-y-1.5">
                   <h2 className="text-sm font-bold text-sky-500 dark:text-sky-300">基本面與消息面條件</h2>
                   <div className="text-[11px] text-slate-600 dark:text-slate-300 space-y-1 leading-relaxed">
-                    <div>• <strong>基本面：</strong>估值安全邊際(45%) + 現金流 FCF(30%) + 營收成長(25%)。合理本益比依序採「3年中位數 → 市場共識 → PEG防呆」並標註來源。</div>
+                    <div>• <strong>基本面：</strong>便宜度/本益比安全邊際(45分) ＋ 賺錢現金流 FCF(30分) ＋ 公司成長力/營收年增(25分)。合理本益比依序採「3年中位數 → 市場共識 → PEG防呆」並標註來源。</div>
                     <div>• <strong>消息面：</strong>基準 50 分 + 近 7 日新聞情緒×0.5（限 0~100）。若新聞偏多(&gt;20)但 %B&gt;0.85，降為 <strong>35 分（利多出盡警戒）</strong>。</div>
                   </div>
                 </div>
@@ -1589,30 +1589,92 @@
                   </div>
 
                   <div className="space-y-1.5 pt-1 border-t border-iosLine text-[10.5px] leading-snug">
-                    <div className="p-2 rounded-lg bg-slate-50 dark:bg-slate-900/70">
-                      <div className="font-bold text-sky-400">基本面：{editingItem.fundScore.toFixed(0)}分（估值{editingItem.fundValPts.toFixed(0)} + FCF{editingItem.fundFcfPts.toFixed(0)} + 成長{editingItem.fundGrowthPts.toFixed(0)}）</div>
-                      <div className="font-mono space-y-1">
-                        {editingItem.type === 'stock' ? (
-                          <>
-                            <div className="flex flex-wrap items-center gap-x-1.5">
-                              <span className={editingItem.safetyMarginPct >= 0 ? 'text-emerald-500 font-bold' : 'text-rose-500 font-bold'}>
-                                PE {editingItem.metricVal.toFixed(1)}x {editingItem.safetyMarginPct >= 0 ? '<' : '>'} 合理 {editingItem.fairPeOrYield}x{editingItem.fairPeSource ? ` (${editingItem.fairPeSource})` : ''}（{editingItem.safetyMarginPct >= 0 ? `低估 ${editingItem.safetyMarginPct.toFixed(1)}%` : `高估 ${Math.abs(editingItem.safetyMarginPct).toFixed(1)}%`}）
-                              </span>
-                              <span className="text-slate-400">・FCF {editingItem.fcfScore}/5・成長 {editingItem.yoyGrowth}%</span>
-                            </div>
-                            <div className="text-[10.5px] bg-slate-200/60 dark:bg-slate-800/80 px-2 py-1 rounded text-slate-700 dark:text-slate-200">
-                              合理目標價：<span className="font-bold">{editingItem.fairPeOrYield} × {Number(editingItem.estEpsOrDiv).toFixed(1)} = ${Math.round(editingItem.fairPrice).toLocaleString()}</span>
-                              <span className={`ml-1.5 font-bold ${editingItem.upsidePct >= 0 ? 'text-emerald-500' : 'text-rose-500'}`}>
-                                ({editingItem.upsidePct >= 0 ? `潛在空間 +${editingItem.upsidePct.toFixed(1)}%・偏低價` : `溢價 ${Math.abs(editingItem.upsidePct).toFixed(1)}%・偏高價`})
-                              </span>
-                            </div>
-                          </>
-                        ) : (
-                          <div className="text-slate-400">
-                            殖利率 {editingItem.metricVal.toFixed(2)}%（目標 {editingItem.fairPeOrYield}%）・ETF 不適用目標價低估/高估判斷
-                          </div>
-                        )}
+                    <div className="p-2.5 rounded-lg bg-slate-50 dark:bg-slate-900/70 space-y-1.5">
+                      <div className="font-bold text-sky-400">
+                        基本面：{editingItem.fundScore.toFixed(0)}分
+                        <span className="font-normal text-[10px] text-slate-500 dark:text-slate-300 ml-1">
+                          （便宜度 {editingItem.fundValPts.toFixed(0)}/45 ＋ 現金流 {editingItem.fundFcfPts.toFixed(0)}/30 ＋ 成長力 {editingItem.fundGrowthPts.toFixed(0)}/25）
+                        </span>
                       </div>
+                      {(() => {
+                        const fcfScoreNum = Number(editingItem.fcfScore ?? 2.5);
+                        const fcfLabel = fcfScoreNum >= 4.5 ? '現金超充沛・體質極佳'
+                          : fcfScoreNum >= 3.5 ? '現金流穩健・體質良好'
+                          : fcfScoreNum >= 2.8 ? '有賺到現金・體質尚可'
+                          : fcfScoreNum <= 2 ? '現金偏少或流出・需留意'
+                          : '資料中性（預設）';
+                        const yoy = Number(editingItem.yoyGrowth) || 0;
+                        const growthLabel = yoy >= 25 ? '高速成長'
+                          : yoy >= 10 ? '穩定成長'
+                          : yoy > 0 ? '小幅成長'
+                          : yoy === 0 ? '持平'
+                          : yoy >= -10 ? '小幅衰退'
+                          : '明顯衰退';
+
+                        if (editingItem.type === 'stock') {
+                          const m = editingItem.safetyMarginPct;
+                          const discountFold = (m > 5 && m < 90) ? ((100 - m) / 10).toFixed(1) : null;
+                          const peVerdict = m >= 10
+                            ? `比合理價便宜 ${m.toFixed(1)}%${discountFold ? `（約打 ${discountFold} 折）` : ''}`
+                            : m <= -10
+                            ? `比合理價貴 ${Math.abs(m).toFixed(1)}%`
+                            : `接近合理價（${m >= 0 ? '便宜' : '貴'} ${Math.abs(m).toFixed(1)}%）`;
+                          const peColor = m >= 10 ? 'text-emerald-500 font-bold' : m <= -10 ? 'text-rose-500 font-bold' : 'text-amber-400 font-bold';
+                          const up = editingItem.upsidePct;
+                          const upsideVerdict = up >= 10
+                            ? `若漲回合理價，潛在空間約 +${up.toFixed(1)}%（偏便宜）`
+                            : up <= -10
+                            ? `目前股價比合理價高出 ${Math.abs(up).toFixed(1)}%（偏貴）`
+                            : `目前在合理價附近（空間 ${up >= 0 ? '+' : ''}${up.toFixed(1)}%）`;
+                          const upColor = up >= 10 ? 'text-emerald-500 font-bold' : up <= -10 ? 'text-rose-500 font-bold' : 'text-amber-400 font-bold';
+
+                          return (
+                            <div className="space-y-1.5 text-[10.5px] leading-relaxed">
+                              <div className="space-y-1 text-slate-600 dark:text-slate-300">
+                                <div>
+                                  <span className="font-bold text-slate-700 dark:text-slate-200">• 股價便宜度：</span>
+                                  <span className={peColor}>{peVerdict}</span>
+                                  <span className="block pl-2.5 text-[10px] text-slate-500 dark:text-slate-400 font-mono">
+                                    目前買在預估獲利 {editingItem.metricVal.toFixed(1)} 倍，合理約 {editingItem.fairPeOrYield} 倍{editingItem.fairPeSource ? `（${editingItem.fairPeSource}）` : ''}
+                                  </span>
+                                </div>
+                                <div>
+                                  <span className="font-bold text-slate-700 dark:text-slate-200">• 賺錢現金流：</span>
+                                  <span>{fcfLabel}</span>
+                                  <span className="text-[10px] text-slate-400 font-mono ml-1">（FCF {editingItem.fcfScore}/5）</span>
+                                </div>
+                                <div>
+                                  <span className="font-bold text-slate-700 dark:text-slate-200">• 公司成長力：</span>
+                                  <span>營收年{yoy >= 0 ? `增 +${yoy.toFixed(1)}%` : `減 ${Math.abs(yoy).toFixed(1)}%`}・{growthLabel}</span>
+                                </div>
+                              </div>
+                              <div className="text-[10.5px] bg-slate-200/60 dark:bg-slate-800/80 px-2.5 py-1.5 rounded-lg text-slate-700 dark:text-slate-200 space-y-0.5">
+                                <div>
+                                  合理價試算：<span className="font-mono font-bold">合理 {editingItem.fairPeOrYield} 倍 × 預估 EPS {Number(editingItem.estEpsOrDiv).toFixed(1)} = ${Math.round(editingItem.fairPrice).toLocaleString()}</span>
+                                </div>
+                                <div className={upColor}>{upsideVerdict}</div>
+                                <div className="text-[9.5px] text-slate-500 dark:text-slate-400">
+                                  註：便宜%以「合理價」算（打幾折），空間%以「現價」算（還能漲多少）
+                                </div>
+                              </div>
+                            </div>
+                          );
+                        }
+
+                        const yieldDiff = editingItem.metricVal - editingItem.fairPeOrYield;
+                        return (
+                          <div className="space-y-1 text-[10.5px] text-slate-600 dark:text-slate-300 leading-relaxed">
+                            <div>
+                              <span className="font-bold text-slate-700 dark:text-slate-200">• 領息划算度：</span>
+                              目前殖利率 <span className={`font-mono font-bold ${yieldDiff >= 0 ? 'text-emerald-500' : 'text-amber-500'}`}>{editingItem.metricVal.toFixed(2)}%</span>（目標 {editingItem.fairPeOrYield}%）— {yieldDiff >= 0 ? '高於目標，領息較划算' : '低於目標，股價偏高、息率較薄'}
+                            </div>
+                            <div>
+                              <span className="font-bold text-slate-700 dark:text-slate-200">• 備註：</span>
+                              ETF 以配息率與成分股表現為主，不套用本益比目標價判斷
+                            </div>
+                          </div>
+                        );
+                      })()}
                     </div>
                     <div className="p-2 rounded-lg bg-slate-50 dark:bg-slate-900/70">
                       <div className="font-bold text-emerald-400">技術面：{editingItem.techScore.toFixed(0)}分（基準50 + 布林{editingItem.techBollPts} + KDJ{editingItem.techKdjPts} + K線{editingItem.techKlinePts} + 支壓{editingItem.techSrPts}）</div>
@@ -1625,12 +1687,12 @@
                       const pros = [];
                       const cons = [];
                       if (editingItem.type === 'stock') {
-                        if (editingItem.safetyMarginPct >= 0) pros.push(`PE低估 ${editingItem.safetyMarginPct.toFixed(1)}%`);
-                        else cons.push(`PE高估 ${Math.abs(editingItem.safetyMarginPct).toFixed(1)}%`);
-                        if (editingItem.fcfScore >= 4) pros.push(`FCF ${editingItem.fcfScore}/5`);
-                        else if (editingItem.fcfScore <= 2) cons.push(`FCF偏弱 ${editingItem.fcfScore}/5`);
-                        if (editingItem.yoyGrowth > 0) pros.push(`成長 +${editingItem.yoyGrowth}%`);
-                        else if (editingItem.yoyGrowth < 0) cons.push(`衰退 ${editingItem.yoyGrowth}%`);
+                        if (editingItem.safetyMarginPct >= 0) pros.push(`價格便宜 ${editingItem.safetyMarginPct.toFixed(1)}%`);
+                        else cons.push(`價格偏貴 ${Math.abs(editingItem.safetyMarginPct).toFixed(1)}%`);
+                        if (editingItem.fcfScore >= 4) pros.push(`現金流佳 ${editingItem.fcfScore}/5`);
+                        else if (editingItem.fcfScore <= 2) cons.push(`現金偏弱 ${editingItem.fcfScore}/5`);
+                        if (editingItem.yoyGrowth > 0) pros.push(`營收年增 +${editingItem.yoyGrowth}%`);
+                        else if (editingItem.yoyGrowth < 0) cons.push(`營收年減 ${Math.abs(editingItem.yoyGrowth)}%`);
                       }
                       if (editingItem.techBollPts > 0) pros.push(`布林低檔 +${editingItem.techBollPts}`);
                       else if (editingItem.techBollPts < 0) cons.push(`布林過熱 ${editingItem.techBollPts}`);
