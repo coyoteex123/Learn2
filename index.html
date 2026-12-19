@@ -89,7 +89,7 @@
     const { useState, useEffect, useMemo, useRef, useCallback } = React;
 
     const STORAGE_KEY = 'tw_quant_iphone_pwa_v2';
-    const APP_VERSION = 'v5.3';
+    const APP_VERSION = 'v5.4';
     const DEFAULT_GAS_URL = 'https://script.google.com/macros/s/AKfycbyX61H_eb-_R3HIbTNktHpTNm9-uN4_K3IsQhty3XfDXXkKiHhBYObkx2ztTKkVwuiwgA/exec';
 
     const BUSINESS_LIGHTS = {
@@ -756,6 +756,7 @@
             effTechW,
             effNewsW,
             effWSum,
+            itemMinScore,
             hitTrailingStop,
             trimAmount,
             trimShares,
@@ -1676,12 +1677,216 @@
                         );
                       })()}
                     </div>
-                    <div className="p-2 rounded-lg bg-slate-50 dark:bg-slate-900/70">
-                      <div className="font-bold text-emerald-400">技術面：{editingItem.techScore.toFixed(0)}分（基準50 + 布林{editingItem.techBollPts} + KDJ{editingItem.techKdjPts} + K線{editingItem.techKlinePts} + 支壓{editingItem.techSrPts}）</div>
-                      <div className="text-slate-400 font-mono">%B {(editingItem.bollingerPctB * 100).toFixed(0)}%・K{Math.round(editingItem.kdjK)}/D{Math.round(editingItem.kdjD)}/J{Math.round(editingItem.kdjJ)}・{editingItem.klinePattern}・{editingItem.srStatus}</div>
+                    <div className="p-2.5 rounded-lg bg-slate-50 dark:bg-slate-900/70 space-y-1.5">
+                      {(() => {
+                        const fmtPts = (n) => {
+                          const v = Number((Number(n) || 0).toFixed(1));
+                          return v > 0 ? `+${v}` : `${v}`;
+                        };
+                        const pctB = Number(editingItem.bollingerPctB ?? 0.4);
+                        const pctBPct = Math.round(pctB * 100);
+                        const bollPts = Number(editingItem.techBollPts) || 0;
+                        let bollText = '';
+                        let bollColor = 'text-slate-600 dark:text-slate-300';
+                        if (bollPts === 18) {
+                          bollText = '位於近期相對低檔，且有止穩跡象';
+                          bollColor = 'text-emerald-500 font-bold';
+                        } else if (bollPts === 6) {
+                          bollText = '跌到近期相對低檔，但還沒確認止穩，先別急著接刀';
+                          bollColor = 'text-amber-400 font-bold';
+                        } else if (bollPts < 0) {
+                          bollText = '衝到近期相對高檔、短線偏熱，留意拉回';
+                          bollColor = 'text-rose-500 font-bold';
+                        } else if (pctB < 0.45) {
+                          bollText = '在近期價格區間偏低〜中段，不算追高';
+                        } else if (pctB <= 0.65) {
+                          bollText = '在近期價格區間中段，位置中性';
+                        } else {
+                          bollText = '靠近近期價格區間上緣，略偏高但未過熱';
+                          bollColor = 'text-amber-400 font-bold';
+                        }
+
+                        const k = Number(editingItem.kdjK ?? 50);
+                        const d = Number(editingItem.kdjD ?? 50);
+                        const j = Number(editingItem.kdjJ ?? 50);
+                        const kdjPts = Number(editingItem.techKdjPts) || 0;
+                        let kdjText = '';
+                        if (k < 25 && k > d) kdjText = '低檔剛轉強（黃金交叉），有機會止跌反彈';
+                        else if (k < 25) kdjText = '在低檔偏弱整理，等翻揚再確認';
+                        else if (k > 80 && k < d) kdjText = '高檔漲多轉弱（死亡交叉），留意拉回風險';
+                        else if (k > 80) kdjText = '在高檔強勢偏熱，追價需留意震盪';
+                        else if (k > d) kdjText = '短線買氣偏多向上，力道溫和';
+                        else if (k < d) kdjText = '短線偏空整理，力道略弱';
+                        else kdjText = '短線多空拉鋸，方向不明顯';
+                        if (j < 0) kdjText += '，且短線已超跌';
+                        else if (j > 100) kdjText += '，但短線衝太快偏熱';
+                        const kdjColor = kdjPts > 0 ? 'text-emerald-500 font-bold'
+                          : kdjPts < 0 ? 'text-rose-500 font-bold'
+                          : k > d ? 'text-sky-400 font-bold'
+                          : 'text-slate-600 dark:text-slate-300';
+
+                        const kl = String(editingItem.klinePattern || '平盤整理');
+                        const klPts = Number(editingItem.techKlinePts) || 0;
+                        let klText = '走勢平穩、波動不大';
+                        if (kl.includes('長下影')) klText = '盤中下殺後拉回，低檔有買盤承接';
+                        else if (kl.includes('長上影')) klText = '衝高後被打回，上方賣壓較重';
+                        else if (kl.includes('長紅')) klText = '收長紅，買盤力道強勁';
+                        else if (kl.includes('長黑')) klText = '收長黑，賣壓明顯、短線偏弱';
+                        else if (kl.includes('十字')) klText = '收十字線，多空拉鋸、方向未明';
+                        else if (kl.includes('紅')) klText = '小幅收紅偏多，但力道不算太強';
+                        else if (kl.includes('黑')) klText = '小幅收黑偏弱，賣方略佔上風';
+                        const klColor = klPts > 0 ? 'text-emerald-500 font-bold'
+                          : klPts < 0 ? 'text-rose-500 font-bold'
+                          : 'text-slate-600 dark:text-slate-300';
+
+                        const sr = String(editingItem.srStatus || '區間震盪');
+                        const srPts = Number(editingItem.techSrPts) || 0;
+                        const sup = Number(editingItem.supportLevel) || 0;
+                        const res = Number(editingItem.resistanceLevel) || 0;
+                        let srText = '在近 20 日高低點之間來回震盪';
+                        if (sr.includes('突破')) srText = '突破近 20 日高點，創近期新高、走勢偏強';
+                        else if (sr.includes('回測') || sr.includes('支撐')) srText = '拉回靠近下方支撐價，觀察能否守穩';
+                        else if (sr.includes('遇壓') || sr.includes('壓力')) srText = '漲到近期高點附近，上方容易遇到賣壓';
+                        else if (sr.includes('跌破')) srText = '跌破近 20 日低點支撐，短線轉弱需謹慎';
+                        const srColor = srPts > 0 ? 'text-emerald-500 font-bold'
+                          : srPts < 0 ? 'text-rose-500 font-bold'
+                          : 'text-slate-600 dark:text-slate-300';
+
+                        return (
+                          <>
+                            <div className="font-bold text-emerald-400">
+                              技術面：{editingItem.techScore.toFixed(0)}分
+                              <span className="font-normal text-[10px] text-slate-500 dark:text-slate-300 ml-1">
+                                （起跳50・位階{fmtPts(bollPts)}・動能{fmtPts(kdjPts)}・K線{fmtPts(klPts)}・關卡{fmtPts(srPts)}）
+                              </span>
+                            </div>
+                            <div className="space-y-1 text-[10.5px] text-slate-600 dark:text-slate-300 leading-relaxed">
+                              <div>
+                                <span className="font-bold text-slate-700 dark:text-slate-200">• 股價位階：</span>
+                                <span className={bollColor}>{bollText}</span>
+                                <span className="block pl-2.5 text-[10px] text-slate-500 dark:text-slate-400 font-mono">
+                                  位於近 20 日價格區間 {pctBPct}%（布林%B・{fmtPts(bollPts)}分）
+                                </span>
+                              </div>
+                              <div>
+                                <span className="font-bold text-slate-700 dark:text-slate-200">• 短線動能：</span>
+                                <span className={kdjColor}>{kdjText}</span>
+                                <span className="block pl-2.5 text-[10px] text-slate-500 dark:text-slate-400 font-mono">
+                                  K{Math.round(k)} / D{Math.round(d)} / J{Math.round(j)}（{fmtPts(kdjPts)}分）
+                                </span>
+                              </div>
+                              <div>
+                                <span className="font-bold text-slate-700 dark:text-slate-200">• 當日K線：</span>
+                                <span className={klColor}>{klText}</span>
+                                <span className="block pl-2.5 text-[10px] text-slate-500 dark:text-slate-400 font-mono">
+                                  {kl}（{fmtPts(klPts)}分）
+                                </span>
+                              </div>
+                              <div>
+                                <span className="font-bold text-slate-700 dark:text-slate-200">• 關鍵價位：</span>
+                                <span className={srColor}>{srText}</span>
+                                <span className="block pl-2.5 text-[10px] text-slate-500 dark:text-slate-400 font-mono">
+                                  {sup > 0 && res > 0 ? `支撐 $${sup}（防守價）／壓力 $${res}（關卡價）・${fmtPts(srPts)}分` : `${sr}（${fmtPts(srPts)}分）`}
+                                </span>
+                              </div>
+                            </div>
+                          </>
+                        );
+                      })()}
                     </div>
-                    <div className="p-2 rounded-lg bg-slate-50 dark:bg-slate-900/70">
-                      <div className="font-bold text-amber-400">消息面：{editingItem.newsScoreNorm.toFixed(0)}分（{editingItem.newsTag}）・總分 {editingItem.score.toFixed(1)}分</div>
+                    <div className="p-2.5 rounded-lg bg-slate-50 dark:bg-slate-900/70 space-y-1.5">
+                      {(() => {
+                        const rawNews = Number(editingItem.newsScore) || 0;
+                        const rawDelta = Number((Number(editingItem.newsRawDelta) || 0).toFixed(1));
+                        const fmtDelta = rawDelta > 0 ? `+${rawDelta}` : `${rawDelta}`;
+                        const isOverheat = Boolean(editingItem.newsOverheatOverride);
+                        const isClamped = !isOverheat && (50 + rawDelta < 0 || 50 + rawDelta > 100);
+                        let newsText = '近 7 日新聞好壞參半或無重大變化，對股價影響中性';
+                        let newsColor = 'text-slate-600 dark:text-slate-300';
+                        if (isOverheat) {
+                          newsText = '近期新聞雖然偏多，但股價已漲到高檔，小心「利多出盡」反而回檔';
+                          newsColor = 'text-rose-500 font-bold';
+                        } else if (rawNews > 15) {
+                          newsText = '近 7 日新聞整體偏正面，市場氣氛樂觀';
+                          newsColor = 'text-emerald-500 font-bold';
+                        } else if (rawNews < -15) {
+                          newsText = '近 7 日新聞整體偏負面，短線可能有雜音或賣壓';
+                          newsColor = 'text-rose-500 font-bold';
+                        } else if (rawNews > 5) {
+                          newsText = '近 7 日新聞略偏正面，但影響不算大（整體中性）';
+                          newsColor = 'text-sky-400 font-bold';
+                        } else if (rawNews < -5) {
+                          newsText = '近 7 日新聞略偏負面，但影響不算大（整體中性）';
+                          newsColor = 'text-amber-400 font-bold';
+                        }
+
+                        return (
+                          <>
+                            <div className="font-bold text-amber-400">
+                              消息面：{editingItem.newsScoreNorm.toFixed(0)}分
+                              <span className="font-normal text-[10px] text-slate-500 dark:text-slate-300 ml-1">
+                                {isOverheat
+                                  ? '（高檔利多警戒，強制壓低至 35 分）'
+                                  : isClamped
+                                  ? `（起跳50・調整${fmtDelta}，上下限 0～100）`
+                                  : `（起跳50・新聞調整 ${fmtDelta}）`}
+                              </span>
+                            </div>
+                            <div className="space-y-1 text-[10.5px] text-slate-600 dark:text-slate-300 leading-relaxed">
+                              <div>
+                                <span className="font-bold text-slate-700 dark:text-slate-200">• 新聞氣氛：</span>
+                                <span className={newsColor}>{newsText}</span>
+                                <span className="block pl-2.5 text-[10px] text-slate-500 dark:text-slate-400 font-mono">
+                                  原始情緒 {rawNews > 0 ? `+${rawNews}` : rawNews}，折算調整 {fmtDelta} 分{isOverheat ? '（過熱改計 35 分）' : ''}
+                                </span>
+                              </div>
+                              {editingItem.newsTitle && (
+                                <div>
+                                  <span className="font-bold text-slate-700 dark:text-slate-200">• 最新新聞：</span>
+                                  <span>{editingItem.newsTitle}</span>
+                                </div>
+                              )}
+                            </div>
+                          </>
+                        );
+                      })()}
+                    </div>
+                    <div className="p-2.5 rounded-lg bg-slate-100/80 dark:bg-slate-800/70 border border-slate-200/70 dark:border-iosLine space-y-1">
+                      {(() => {
+                        const effSum = Number(editingItem.effWSum) || 100;
+                        const pf = Math.round(((Number(editingItem.effFundW) || 0) / effSum) * 100);
+                        const pt = Math.round(((Number(editingItem.effTechW) || 0) / effSum) * 100);
+                        const pn = Math.max(0, 100 - pf - pt);
+                        const minS = Number(editingItem.itemMinScore ?? 55);
+                        const verdictText = editingItem.actionType === 'buy'
+                          ? `已達買進門檻（${minS}分），目前符合買進條件`
+                          : editingItem.actionType === 'trim'
+                          ? '已觸發減碼／停利條件，建議參考上方減碼提示'
+                          : editingItem.score < minS
+                          ? `未達買進門檻（${minS}分），建議先觀望`
+                          : editingItem.actionLabel;
+                        const verdictColor = editingItem.actionType === 'buy'
+                          ? 'text-emerald-500 font-bold'
+                          : editingItem.actionType === 'trim'
+                          ? 'text-rose-500 font-bold'
+                          : 'text-amber-400 font-bold';
+                        return (
+                          <>
+                            <div className="font-bold text-slate-800 dark:text-white flex items-center justify-between gap-2">
+                              <span>綜合總分：{editingItem.score.toFixed(1)}分</span>
+                              <span className="font-normal text-[10px] text-slate-500 dark:text-slate-300">
+                                {editingItem.role === 'core' ? '核心定位・重基本面' : '衛星定位・重技術面'}
+                              </span>
+                            </div>
+                            <div className="text-[10px] text-slate-500 dark:text-slate-400 font-mono">
+                              權重佔比：基本面 {pf}%・技術面 {pt}%・消息面 {pn}%
+                            </div>
+                            <div className={`text-[10.5px] ${verdictColor}`}>
+                              結論：{verdictText}
+                            </div>
+                          </>
+                        );
+                      })()}
                     </div>
                     {(() => {
                       const pros = [];
@@ -1694,17 +1899,18 @@
                         if (editingItem.yoyGrowth > 0) pros.push(`營收年增 +${editingItem.yoyGrowth}%`);
                         else if (editingItem.yoyGrowth < 0) cons.push(`營收年減 ${Math.abs(editingItem.yoyGrowth)}%`);
                       }
-                      if (editingItem.techBollPts > 0) pros.push(`布林低檔 +${editingItem.techBollPts}`);
-                      else if (editingItem.techBollPts < 0) cons.push(`布林過熱 ${editingItem.techBollPts}`);
-                      if (editingItem.techKdjPts > 0) pros.push(`KDJ偏多 +${editingItem.techKdjPts}`);
-                      else if (editingItem.techKdjPts < 0) cons.push(`KDJ偏空 ${editingItem.techKdjPts}`);
+                      if (editingItem.techBollPts > 0) pros.push(`位階低檔 +${editingItem.techBollPts}`);
+                      else if (editingItem.techBollPts < 0) cons.push(`位階過熱 ${editingItem.techBollPts}`);
+                      if (editingItem.techKdjPts > 0) pros.push(`短線動能轉強 +${editingItem.techKdjPts}`);
+                      else if (editingItem.techKdjPts < 0) cons.push(`短線動能轉弱 ${editingItem.techKdjPts}`);
                       if (editingItem.techKlinePts > 0) pros.push(`${editingItem.klinePattern} +${editingItem.techKlinePts}`);
                       else if (editingItem.techKlinePts < 0) cons.push(`${editingItem.klinePattern} ${editingItem.techKlinePts}`);
                       if (editingItem.techSrPts > 0) pros.push(`${editingItem.srStatus} +${editingItem.techSrPts}`);
                       else if (editingItem.techSrPts < 0) cons.push(`${editingItem.srStatus} ${editingItem.techSrPts}`);
+                      const newsDeltaRounded = Number((Number(editingItem.newsRawDelta) || 0).toFixed(1));
                       if (editingItem.newsOverheatOverride) cons.push(`利多出盡警戒`);
-                      else if (editingItem.newsScore > 15) pros.push(`新聞偏多 +${Math.round(editingItem.newsRawDelta)}`);
-                      else if (editingItem.newsScore < -15) cons.push(`新聞偏空 ${Math.round(editingItem.newsRawDelta)}`);
+                      else if (editingItem.newsScore > 15) pros.push(`新聞偏多 +${newsDeltaRounded}`);
+                      else if (editingItem.newsScore < -15) cons.push(`新聞偏空 ${newsDeltaRounded}`);
 
                       return (
                         <div className="grid grid-cols-2 gap-1.5 text-[10px]">
