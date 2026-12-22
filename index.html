@@ -7,7 +7,7 @@
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <meta name="apple-mobile-web-app-title" content="台股量化決策" />
-  <title>台股與ETF量化庫存決策 App v5.5</title>
+  <title>台股與ETF量化庫存決策 App v5.6</title>
   <script src="https://cdn.tailwindcss.com"></script>
   <script crossorigin src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
   <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
@@ -89,7 +89,7 @@
     const { useState, useEffect, useMemo, useRef, useCallback } = React;
 
     const STORAGE_KEY = 'tw_quant_iphone_pwa_v2';
-    const APP_VERSION = 'v5.5';
+    const APP_VERSION = 'v5.6';
     const DEFAULT_GAS_URL = 'https://script.google.com/macros/s/AKfycbyX61H_eb-_R3HIbTNktHpTNm9-uN4_K3IsQhty3XfDXXkKiHhBYObkx2ztTKkVwuiwgA/exec';
 
     const BUSINESS_LIGHTS = {
@@ -99,6 +99,19 @@
       yellow_red: { key: 'yellow_red', label: '黃紅燈', buyMultiplier: 0.75, minScoreAdjust: 3, badgeClass: 'bg-amber-500/20 text-amber-400', desc: '景氣趨熱・保守買進 (買進 ×0.75 / 門檻 +3)' },
       red: { key: 'red', label: '紅燈', buyMultiplier: 0.5, minScoreAdjust: 8, badgeClass: 'bg-rose-500/20 text-rose-400', desc: '景氣過熱・減半警戒 (買進 ×0.5 / 門檻 +8)' }
     };
+
+    function calcOverheatMultiplier(kdjK, kdjJ, pctB) {
+      if (kdjK >= 85 || kdjJ >= 105 || pctB >= 0.90) {
+        return { mult: 0.25, level: 'extreme', label: '嚴重過熱', badgeClass: 'bg-rose-500/20 text-rose-400 border-rose-500/35' };
+      }
+      if (kdjK >= 78 || kdjJ >= 95 || pctB >= 0.80) {
+        return { mult: 0.5, level: 'high', label: '高檔過熱', badgeClass: 'bg-orange-500/20 text-orange-400 border-orange-500/35' };
+      }
+      if (kdjK >= 70 || kdjJ >= 85 || pctB >= 0.70) {
+        return { mult: 0.75, level: 'warm', label: '微幅偏熱', badgeClass: 'bg-amber-500/20 text-amber-400 border-amber-500/35' };
+      }
+      return { mult: 1.0, level: 'normal', label: '正常區間', badgeClass: '' };
+    }
 
     function normalizeTicker(raw) {
       const t = String(raw || '').trim().toUpperCase();
@@ -355,6 +368,9 @@
       const [coreTrimMode, setCoreTrimMode] = useState(() =>
         saved?.coreTrimMode === 'trim' ? 'trim' : 'hold'
       );
+      const [overheatDownscaleEnabled, setOverheatDownscaleEnabled] = useState(() =>
+        typeof saved?.overheatDownscaleEnabled === 'boolean' ? saved.overheatDownscaleEnabled : true
+      );
 
       const [holdings, setHoldings] = useState(() =>
         Array.isArray(saved?.holdings) ? saved.holdings : INITIAL_HOLDINGS
@@ -455,6 +471,7 @@
               maxDeployPct,
               cashReservePct,
               coreTrimMode,
+              overheatDownscaleEnabled,
               holdings,
               tradeLogs,
               gasVersion,
@@ -469,7 +486,7 @@
             })
           );
         } catch {}
-      }, [idleCash, includeTrimProceeds, maxDeployPct, cashReservePct, coreTrimMode, holdings, tradeLogs, gasVersion, marketInfo, weights, minScore, businessLight, coreTargetPct, trackInterval, theme, sheetSourceUrl]);
+      }, [idleCash, includeTrimProceeds, maxDeployPct, cashReservePct, coreTrimMode, overheatDownscaleEnabled, holdings, tradeLogs, gasVersion, marketInfo, weights, minScore, businessLight, coreTargetPct, trackInterval, theme, sheetSourceUrl]);
 
       const triggerPriceTick = useCallback(
         async (manual = false) => {
@@ -582,8 +599,6 @@
         const wFund = weights.fundamental ?? 55;
         const wTech = weights.tech ?? 35;
         const wNews = weights.news ?? 10;
-        const wSum = wFund + wTech + wNews || 100;
-        const isBearMarket = marketInfo?.status === 'bear';
         const lightCfg = BUSINESS_LIGHTS[businessLight] || BUSINESS_LIGHTS.green;
         const effectiveMinScore = Math.max(20, Math.min(95, minScore + lightCfg.minScoreAdjust));
         const satTargetPct = Math.max(0, 100 - coreTargetPct);
@@ -640,13 +655,12 @@
 
           // 技術面：布林 %B + KDJ(9,3,3) + K線型態 + 支撐壓力
           const techBasePts = 50;
-          // 跌深買進加上右側確認（避免接刀）：%B <= 0.25 需搭配 K>D 或長下影線/長紅(klineScore >= 8) 才給 +18；否則僅給 +6 觀察
           const hasReversalConfirm = kdjK > kdjD || klineScore >= 8;
           const techBollPts = safePctB <= 0.25
             ? (hasReversalConfirm ? 18 : 6)
             : safePctB >= 0.85
-              ? -20
-              : 0;
+            ? -20
+            : 0;
           let techKdjPts = 0;
           if (kdjK < 25 && kdjK > kdjD) techKdjPts += 15;
           if (kdjJ < 0) techKdjPts += 5;
@@ -655,6 +669,10 @@
           const techKlinePts = Math.max(-15, Math.min(15, klineScore));
           const techSrPts = Math.max(-10, Math.min(10, srScore));
           const techScore = Math.max(0, Math.min(100, techBasePts + techBollPts + techKdjPts + techKlinePts + techSrPts));
+
+          // 過熱降檔乘數計算
+          const overheatInfo = calcOverheatMultiplier(kdjK, kdjJ, safePctB);
+          const overheatMultiplier = overheatDownscaleEnabled ? overheatInfo.mult : 1.0;
 
           const newsBasePts = 50;
           const newsRawDelta = newsScore * 0.5;
@@ -667,7 +685,7 @@
             newsOverheatOverride = true;
           }
 
-          // 核心衛星評價權重分流：核心重基本面長期複利，衛星重技術動能波段
+          // 核心衛星評價權重分流
           const effFundW = role === 'core' ? wFund * 1.25 : wFund * 0.85;
           const effTechW = role === 'core' ? wTech * 0.75 : wTech * 1.25;
           const effNewsW = wNews;
@@ -687,7 +705,6 @@
           const targetPct = Number(h.targetPct) || 0;
           const overWeightPct = targetPct > 0 ? (currentPct - targetPct) : 0;
           const isOverweight = targetPct > 0 && currentPct >= targetPct;
-          // 阿甘核心防呆：核心部位超過門檻(+10%)預設「只停買不賣」；衛星部位維持超過+5%再平衡減碼
           const coreRebalanceBand = 10;
           const needRebalanceTrim = marketVal > 0 && targetPct > 0 && (
             role === 'core'
@@ -696,7 +713,6 @@
           );
           const isCoreHoldOverweight = role === 'core' && coreTrimMode === 'hold' && marketVal > 0 && targetPct > 0 && overWeightPct > coreRebalanceBand;
 
-          // 衛星部位保留高檔過熱與移動停利；核心部位不做短線停利
           const techTrimCond =
             role === 'satellite' &&
             marketVal > 0 &&
@@ -713,7 +729,7 @@
 
           if (needRebalanceTrim || techTrimCond) {
             if (needRebalanceTrim) {
-              const excessVal = ((overWeightPct) / 100) * totalAssets;
+              const excessVal = (overWeightPct / 100) * totalAssets;
               trimAmount = Math.min(marketVal, excessVal);
               trimPctOfPosition = marketVal > 0 ? Math.round((trimAmount / marketVal) * 100) : 0;
             } else {
@@ -727,8 +743,8 @@
               actionLabel = needRebalanceTrim
                 ? `[${role === 'core' ? '核心' : '衛星'}] 超過目標 ${overWeightPct.toFixed(1)}%・再平衡減碼`
                 : hitTrailingStop
-                  ? `[衛星] 觸發移動停利・減碼 ${trimPctOfPosition}%`
-                  : `[衛星] 高檔過熱・減碼 ${trimPctOfPosition}%`;
+                ? `[衛星] 觸發移動停利・減碼 ${trimPctOfPosition}%`
+                : `[衛星] 高檔過熱・減碼 ${trimPctOfPosition}%`;
             }
           } else if (isCoreHoldOverweight) {
             actionType = 'hold';
@@ -748,11 +764,12 @@
             const strengthFactor = Math.max(0.4, Math.min(1.6, (score / 70) * (1 + safetyMarginPct / 120)));
             const gapBoost = targetPct > 0 ? Math.max(0.5, Math.min(1.8, 1 + (targetPct - currentPct) / 20)) : 1;
             const baseAllocationPct = Math.max(2, Math.min(20, strengthFactor * 8 * gapBoost * rolePoolGapBoost));
-            desiredBuyAmount = (baseAllocationPct / 100) * totalAssets * lightCfg.buyMultiplier;
+            desiredBuyAmount = (baseAllocationPct / 100) * totalAssets * lightCfg.buyMultiplier * overheatMultiplier;
             actionType = 'buy';
+            const downscaleTag = overheatMultiplier < 1 ? `（${overheatInfo.label}×${overheatMultiplier}）` : '';
             actionLabel = role === 'core'
-              ? `[核心] 景氣${lightCfg.label}・複利分批加碼`
-              : `[衛星] 景氣${lightCfg.label}・動能切入買進`;
+              ? `[核心] 景氣${lightCfg.label}・複利分批加碼${downscaleTag}`
+              : `[衛星] 景氣${lightCfg.label}・動能切入買進${downscaleTag}`;
           }
 
           return {
@@ -796,6 +813,8 @@
             techKdjPts,
             techKlinePts,
             techSrPts,
+            overheatInfo,
+            overheatMultiplier,
             newsScoreNorm,
             newsRawDelta,
             newsOverheatOverride,
@@ -854,9 +873,8 @@
           totalBuyAmount,
           totalBuyCashPct
         };
-      }, [holdings, idleCash, includeTrimProceeds, maxDeployPct, cashReservePct, coreTrimMode, weights, minScore, businessLight, coreTargetPct, marketInfo]);
+      }, [holdings, idleCash, includeTrimProceeds, maxDeployPct, cashReservePct, coreTrimMode, overheatDownscaleEnabled, weights, minScore, businessLight, coreTargetPct, marketInfo]);
 
-      // 交易日誌與覆盤驗證：結合即時報價自動補算缺失欄位（相容後端已算好或本地新增）
       const enrichedLogs = useMemo(() => {
         const priceMap = {};
         holdings.forEach((h) => {
@@ -965,7 +983,6 @@
             throw new Error(res?.error || '後端未支援 logTrade');
           }
         } catch (e) {
-          // 若後端尚未部署 v4.7，仍先保存於本地端，避免資料遺失
           const localEntry = {
             id: `local-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
             ...payload,
@@ -1088,12 +1105,14 @@
         const lines = ['【台股客觀量化下單清單】'];
         lines.push(`大盤位階：${marketInfo?.status === 'bull' ? '多頭排列' : marketInfo?.status === 'bear' ? '破季線(逢低分批)' : '中性整理'}`);
         lines.push(`景氣燈號：${(BUSINESS_LIGHTS[businessLight] || BUSINESS_LIGHTS.green).label} (${(BUSINESS_LIGHTS[businessLight] || BUSINESS_LIGHTS.green).desc})`);
+        lines.push(`過熱降檔乘數：${overheatDownscaleEnabled ? '啟用' : '關閉'}`);
         lines.push(`本次安全動用上限：TWD ${Math.round(analyzed.cappedCashPool).toLocaleString()} (已保留閒置現金 ${cashReservePct}%)`);
         if (buys.length) {
           lines.push('--- 建議買進 ---');
-          buys.forEach((b) =>
-            lines.push(`• ${b.ticker} ${b.name}：${formatLotsAndShares(b.buyShares)} (約 $${Math.round(b.buyAmount).toLocaleString()})`)
-          );
+          buys.forEach((b) => {
+            const multNote = b.overheatMultiplier < 1 ? ` [過熱降檔×${b.overheatMultiplier}]` : '';
+            lines.push(`• ${b.ticker} ${b.name}：${formatLotsAndShares(b.buyShares)} (約 $${Math.round(b.buyAmount).toLocaleString()})${multNote}`);
+          });
         }
         if (trims.length) {
           lines.push('--- 建議減碼 / 停利 ---');
@@ -1122,8 +1141,8 @@
                   marketInfo?.status === 'bull'
                     ? 'bg-rose-500/20 text-rose-400'
                     : marketInfo?.status === 'bear'
-                      ? 'bg-emerald-500/20 text-emerald-400'
-                      : 'bg-slate-700/60 text-slate-300'
+                    ? 'bg-emerald-500/20 text-emerald-400'
+                    : 'bg-slate-700/60 text-slate-300'
                 }`}>
                   {marketInfo?.status === 'bull' ? '大盤多頭' : marketInfo?.status === 'bear' ? '破季線低接' : '大盤中性'}
                 </span>
@@ -1169,7 +1188,6 @@
                 </section>
 
                 <section className="rounded-2xl bg-white dark:bg-iosCard border border-slate-200 dark:border-iosLine p-3 space-y-2.5">
-                  {/* 64 法則：總資產股現比進度條 */}
                   <div className="space-y-1">
                     <div className="flex items-center justify-between text-[11px]">
                       <span className="font-bold text-sky-500 dark:text-sky-300">
@@ -1180,18 +1198,11 @@
                       </span>
                     </div>
                     <div className="w-full h-2 rounded-full bg-slate-200 dark:bg-slate-800 overflow-hidden flex">
-                      <div
-                        className="bg-sky-500 h-full transition-all duration-300"
-                        style={{ width: `${Math.min(100, Math.max(0, analyzed.equityActualPct))}%` }}
-                      />
-                      <div
-                        className="bg-emerald-500/70 h-full transition-all duration-300"
-                        style={{ width: `${Math.min(100, Math.max(0, analyzed.cashActualPct))}%` }}
-                      />
+                      <div className="bg-sky-500 h-full transition-all duration-300" style={{ width: `${Math.min(100, Math.max(0, analyzed.equityActualPct))}%` }} />
+                      <div className="bg-emerald-500/70 h-full transition-all duration-300" style={{ width: `${Math.min(100, Math.max(0, analyzed.cashActualPct))}%` }} />
                     </div>
                   </div>
 
-                  {/* 核心 / 衛星 佔比條 */}
                   <div className="space-y-1 pt-1 border-t border-slate-100 dark:border-iosLine">
                     <div className="flex items-center justify-between text-[11px]">
                       <span className="font-bold text-indigo-500 dark:text-indigo-300">
@@ -1202,14 +1213,8 @@
                       </span>
                     </div>
                     <div className="w-full h-2 rounded-full bg-slate-200 dark:bg-slate-800 overflow-hidden flex">
-                      <div
-                        className="bg-indigo-500 h-full transition-all duration-300"
-                        style={{ width: `${Math.min(100, Math.max(0, analyzed.coreActualPct))}%` }}
-                      />
-                      <div
-                        className="bg-amber-400 h-full transition-all duration-300"
-                        style={{ width: `${Math.min(100, Math.max(0, analyzed.satActualPct))}%` }}
-                      />
+                      <div className="bg-indigo-500 h-full transition-all duration-300" style={{ width: `${Math.min(100, Math.max(0, analyzed.coreActualPct))}%` }} />
+                      <div className="bg-amber-400 h-full transition-all duration-300" style={{ width: `${Math.min(100, Math.max(0, analyzed.satActualPct))}%` }} />
                     </div>
                   </div>
                 </section>
@@ -1242,7 +1247,7 @@
                       >
                         <div className="flex items-start justify-between gap-2">
                           <div>
-                            <div className="flex items-center gap-1.5">
+                            <div className="flex items-center gap-1.5 flex-wrap">
                               <span className="font-mono font-extrabold text-sm text-slate-900 dark:text-white">{item.ticker}</span>
                               <span className="text-xs font-bold text-slate-700 dark:text-slate-200 truncate max-w-[130px]">{item.name}</span>
                               <span className={`text-[9px] px-1.5 py-0.5 rounded font-bold shrink-0 ${
@@ -1252,6 +1257,11 @@
                               }`}>
                                 {item.role === 'core' ? '核心' : '衛星'}
                               </span>
+                              {overheatDownscaleEnabled && item.overheatMultiplier < 1 && (
+                                <span className={`text-[9px] px-1.5 py-0.5 rounded font-bold border shrink-0 ${item.overheatInfo.badgeClass}`}>
+                                  降檔 ×{item.overheatMultiplier}
+                                </span>
+                              )}
                             </div>
                             <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
                               {formatLotsAndShares(item.shares)} ・ 目前 {item.currentPct.toFixed(1)}% / 目標 {item.targetPct}%
@@ -1361,7 +1371,14 @@
                       {buyList.map((b) => (
                         <div key={b.id} className="p-3 rounded-xl bg-slate-50 dark:bg-slate-900/90 border border-slate-200 dark:border-iosLine flex items-center justify-between gap-2">
                           <div className="min-w-0">
-                            <div className="font-mono font-bold text-sm text-slate-900 dark:text-white">{b.ticker} {b.name}</div>
+                            <div className="flex items-center gap-1.5 flex-wrap">
+                              <span className="font-mono font-bold text-sm text-slate-900 dark:text-white">{b.ticker} {b.name}</span>
+                              {overheatDownscaleEnabled && b.overheatMultiplier < 1 && (
+                                <span className={`text-[9px] px-1.5 py-0.5 rounded font-bold border ${b.overheatInfo.badgeClass}`}>
+                                  {b.overheatInfo.label} ×{b.overheatMultiplier}
+                                </span>
+                              )}
+                            </div>
                             <div className="text-xs text-slate-500 dark:text-slate-400 font-mono mt-0.5">
                               總分 {b.score.toFixed(0)} ・ {b.klinePattern} ・ K/D {Math.round(b.kdjK)}/{Math.round(b.kdjD)}
                             </div>
@@ -1402,8 +1419,8 @@
                               {t.actionLabel.includes('再平衡')
                                 ? `${t.actionLabel} (目前 ${t.currentPct.toFixed(1)}% / 目標 ${t.targetPct}%)`
                                 : t.hitTrailingStop
-                                  ? '觸發移動停利'
-                                  : `過熱 %B ${t.bollingerPctB.toFixed(2)} / K/D ${Math.round(t.kdjK)}/${Math.round(t.kdjD)}`}
+                                ? '觸發移動停利'
+                                : `過熱 %B ${t.bollingerPctB.toFixed(2)} / K/D ${Math.round(t.kdjK)}/${Math.round(t.kdjD)}`}
                             </div>
                           </div>
                           <div className="text-right shrink-0">
@@ -1460,8 +1477,8 @@
                     <div className="text-[11px] text-slate-500 dark:text-slate-400">平均報酬</div>
                     <div className={`font-mono font-bold text-lg mt-0.5 ${
                       logStats.avgRoi > 0 ? 'text-rose-500 dark:text-rose-400'
-                        : logStats.avgRoi < 0 ? 'text-emerald-600 dark:text-emerald-400'
-                        : 'text-slate-900 dark:text-white'
+                      : logStats.avgRoi < 0 ? 'text-emerald-600 dark:text-emerald-400'
+                      : 'text-slate-900 dark:text-white'
                     }`}>
                       {logStats.avgRoi !== null ? `${logStats.avgRoi >= 0 ? '+' : ''}${logStats.avgRoi}%` : '--%'}
                     </div>
@@ -1539,8 +1556,8 @@
                               </div>
                               <div className={`font-mono text-[11px] font-bold mt-0.5 ${
                                 rRoi > 0 ? 'text-rose-500 dark:text-rose-400'
-                                  : rRoi < 0 ? 'text-emerald-600 dark:text-emerald-400'
-                                  : 'text-slate-400'
+                                : rRoi < 0 ? 'text-emerald-600 dark:text-emerald-400'
+                                : 'text-slate-400'
                               }`}>
                                 推薦報酬：{rRoi !== null ? `${rRoi >= 0 ? '+' : ''}${rRoi}%` : '--'}
                               </div>
@@ -1552,8 +1569,8 @@
                               </div>
                               <div className={`font-mono text-[11px] font-bold mt-0.5 ${
                                 aRoi > 0 ? 'text-rose-500 dark:text-rose-400'
-                                  : aRoi < 0 ? 'text-emerald-600 dark:text-emerald-400'
-                                  : 'text-slate-400'
+                                : aRoi < 0 ? 'text-emerald-600 dark:text-emerald-400'
+                                : 'text-slate-400'
                               }`}>
                                 實際獲利：{aRoi !== null ? `${aRoi >= 0 ? '+' : ''}${aRoi}%` : '--'}
                               </div>
@@ -1643,30 +1660,51 @@
                       <span className="text-slate-600 dark:text-slate-300">單次最高動用現金上限 (佔可動用現金)</span>
                       <span className="font-mono font-bold text-emerald-500">{maxDeployPct}%</span>
                     </div>
-                    <input
-                      type="range"
-                      min="10"
-                      max="100"
-                      step="5"
-                      value={maxDeployPct}
-                      onChange={(e) => setMaxDeployPct(Number(e.target.value))}
-                      className="w-full h-6 accent-emerald-500"
-                    />
+                    <input type="range" min="10" max="100" step="5" value={maxDeployPct} onChange={(e) => setMaxDeployPct(Number(e.target.value))} className="w-full h-6 accent-emerald-500" />
                   </div>
                   <div>
                     <div className="flex justify-between text-xs mb-1">
                       <span className="text-slate-600 dark:text-slate-300">戰略保留現金水位 (佔閒置現金)</span>
                       <span className="font-mono font-bold text-amber-400">{cashReservePct}%</span>
                     </div>
-                    <input
-                      type="range"
-                      min="0"
-                      max="40"
-                      step="5"
-                      value={cashReservePct}
-                      onChange={(e) => setCashReservePct(Number(e.target.value))}
-                      className="w-full h-6 accent-amber-500"
-                    />
+                    <input type="range" min="0" max="40" step="5" value={cashReservePct} onChange={(e) => setCashReservePct(Number(e.target.value))} className="w-full h-6 accent-amber-500" />
+                  </div>
+
+                  {/* 新增：過熱降檔乘數開關 */}
+                  <div className="pt-3 border-t border-slate-200 dark:border-iosLine space-y-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <div>
+                        <div className="text-xs font-bold text-rose-500 dark:text-rose-300">🔥 過熱降檔乘數（防追高）</div>
+                        <div className="text-[10.5px] text-slate-500 dark:text-slate-400 mt-0.5">
+                          高檔 KDJ / 布林 %B 偏熱時自動縮減建議買進金額
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setOverheatDownscaleEnabled((v) => !v)}
+                        className={`px-3 py-1.5 rounded-xl text-xs font-bold border transition shrink-0 ${
+                          overheatDownscaleEnabled
+                            ? 'bg-rose-600 text-white border-rose-400'
+                            : 'bg-slate-200 dark:bg-slate-800 text-slate-500 border-iosLine'
+                        }`}
+                      >
+                        {overheatDownscaleEnabled ? '已啟用' : '已關閉'}
+                      </button>
+                    </div>
+                    <div className="grid grid-cols-3 gap-1.5 text-[10px] font-mono text-center">
+                      <div className="p-1.5 rounded-lg bg-amber-500/10 border border-amber-500/25 text-amber-400">
+                        <div>微幅偏熱 ×0.75</div>
+                        <div className="text-[9px] text-slate-400 mt-0.5">K≥70 / J≥85 / %B≥70%</div>
+                      </div>
+                      <div className="p-1.5 rounded-lg bg-orange-500/10 border border-orange-500/25 text-orange-400">
+                        <div>高檔過熱 ×0.5</div>
+                        <div className="text-[9px] text-slate-400 mt-0.5">K≥78 / J≥95 / %B≥80%</div>
+                      </div>
+                      <div className="p-1.5 rounded-lg bg-rose-500/10 border border-rose-500/25 text-rose-400">
+                        <div>嚴重過熱 ×0.25</div>
+                        <div className="text-[9px] text-slate-400 mt-0.5">K≥85 / J≥105 / %B≥90%</div>
+                      </div>
+                    </div>
                   </div>
                 </section>
 
@@ -1677,15 +1715,7 @@
                       核心 {coreTargetPct}% / 衛星 {100 - coreTargetPct}%
                     </span>
                   </div>
-                  <input
-                    type="range"
-                    min="50"
-                    max="90"
-                    step="5"
-                    value={coreTargetPct}
-                    onChange={(e) => setCoreTargetPct(Number(e.target.value))}
-                    className="w-full h-6 accent-indigo-500"
-                  />
+                  <input type="range" min="50" max="90" step="5" value={coreTargetPct} onChange={(e) => setCoreTargetPct(Number(e.target.value))} className="w-full h-6 accent-indigo-500" />
                   <div className="grid grid-cols-2 gap-2 pt-1">
                     <button
                       type="button"
@@ -1779,6 +1809,10 @@
                         <strong className="text-amber-500 dark:text-amber-300">3. 消息面 (近7日新聞情緒)：</strong>
                         50 + 新聞分數×0.5（限0~100分）；若新聞偏多(&gt;20)但%B&gt;0.85，強制降為35分（利多出盡警戒）。
                       </div>
+                      <div>
+                        <strong className="text-rose-500 dark:text-rose-300">4. 過熱降檔乘數：</strong>
+                        K≥70/J≥85/%B≥70% → ×0.75；K≥78/J≥95/%B≥80% → ×0.5；K≥85/J≥105/%B≥90% → ×0.25。直接乘在建議買進金額上。
+                      </div>
                     </div>
                   )}
 
@@ -1856,6 +1890,16 @@
                     <div>• <strong>KDJ 高檔：</strong>K&gt;80 且 K&lt;D (<span className="text-rose-400">-18</span>) / J&gt;100 (<span className="text-rose-400">-6</span>)</div>
                     <div>• <strong>K 線型態：</strong>長紅(<span className="text-emerald-400">+10</span>) / 長下影(<span className="text-emerald-400">+8</span>) / 長上影(<span className="text-rose-400">-8</span>) / 長黑(<span className="text-rose-400">-10</span>)</div>
                     <div>• <strong>20日支撐壓力：</strong>突破前高(<span className="text-emerald-400">+8</span>) / 回測支撐(<span className="text-emerald-400">+8</span>) / 遇壓(<span className="text-rose-400">-6</span>) / 跌破(<span className="text-rose-400">-10</span>)</div>
+                  </div>
+                </div>
+
+                <div className="rounded-2xl bg-white dark:bg-iosCard border border-rose-500/30 p-3.5 space-y-1.5">
+                  <h2 className="text-sm font-bold text-rose-500 dark:text-rose-300">🔥 過熱降檔乘數（防追高）</h2>
+                  <div className="text-[11px] text-slate-600 dark:text-slate-300 space-y-1 leading-relaxed font-mono">
+                    <div>• <strong>正常區間 (×1.0)：</strong>K&lt;70 且 J&lt;85 且 %B&lt;70%，按原紀律買進。</div>
+                    <div>• <strong>微幅偏熱 (×0.75)：</strong>K≥70 或 J≥85 或 %B≥70%，建議買進金額打 75 折。</div>
+                    <div>• <strong>高檔過熱 (×0.50)：</strong>K≥78 或 J≥95 或 %B≥80%，建議買進金額減半。</div>
+                    <div>• <strong>嚴重過熱 (×0.25)：</strong>K≥85 或 J≥105 或 %B≥90%，僅保留 25% 試單/定期定額節奏。</div>
                   </div>
                 </div>
 
@@ -1946,6 +1990,13 @@
                       + 記日誌
                     </button>
                   </div>
+
+                  {overheatDownscaleEnabled && editingItem.overheatMultiplier < 1 && (
+                    <div className={`p-2 rounded-xl border text-[10.5px] font-semibold flex items-center justify-between ${editingItem.overheatInfo.badgeClass}`}>
+                      <span>🔥 過熱降檔乘數啟動：{editingItem.overheatInfo.label}</span>
+                      <span className="font-mono font-extrabold">買進金額 ×{editingItem.overheatMultiplier}</span>
+                    </div>
+                  )}
 
                   <div className="flex items-center justify-between p-2 rounded-xl bg-slate-50 dark:bg-slate-900/80 border border-iosLine">
                     <span className="font-bold text-slate-600 dark:text-slate-300">部位定位</span>
@@ -2066,6 +2117,7 @@
                         );
                       })()}
                     </div>
+
                     <div className="p-2.5 rounded-lg bg-slate-50 dark:bg-slate-900/70 space-y-1.5">
                       {(() => {
                         const fmtPts = (n) => {
@@ -2077,23 +2129,12 @@
                         const bollPts = Number(editingItem.techBollPts) || 0;
                         let bollText = '';
                         let bollColor = 'text-slate-600 dark:text-slate-300';
-                        if (bollPts === 18) {
-                          bollText = '位於近期相對低檔，且有止穩跡象';
-                          bollColor = 'text-emerald-500 font-bold';
-                        } else if (bollPts === 6) {
-                          bollText = '跌到近期相對低檔，但還沒確認止穩，先別急著接刀';
-                          bollColor = 'text-amber-400 font-bold';
-                        } else if (bollPts < 0) {
-                          bollText = '衝到近期相對高檔、短線偏熱，留意拉回';
-                          bollColor = 'text-rose-500 font-bold';
-                        } else if (pctB < 0.45) {
-                          bollText = '在近期價格區間偏低〜中段，不算追高';
-                        } else if (pctB <= 0.65) {
-                          bollText = '在近期價格區間中段，位置中性';
-                        } else {
-                          bollText = '靠近近期價格區間上緣，略偏高但未過熱';
-                          bollColor = 'text-amber-400 font-bold';
-                        }
+                        if (bollPts === 18) { bollText = '位於近期相對低檔，且有止穩跡象'; bollColor = 'text-emerald-500 font-bold'; }
+                        else if (bollPts === 6) { bollText = '跌到近期相對低檔，但還沒確認止穩，先別急著接刀'; bollColor = 'text-amber-400 font-bold'; }
+                        else if (bollPts < 0) { bollText = '衝到近期相對高檔、短線偏熱，留意拉回'; bollColor = 'text-rose-500 font-bold'; }
+                        else if (pctB < 0.45) { bollText = '在近期價格區間偏低〜中段，不算追高'; }
+                        else if (pctB <= 0.65) { bollText = '在近期價格區間中段，位置中性'; }
+                        else { bollText = '靠近近期價格區間上緣，略偏高但未過熱'; bollColor = 'text-amber-400 font-bold'; }
 
                         const k = Number(editingItem.kdjK ?? 50);
                         const d = Number(editingItem.kdjD ?? 50);
@@ -2109,10 +2150,7 @@
                         else kdjText = '短線多空拉鋸，方向不明顯';
                         if (j < 0) kdjText += '，且短線已超跌';
                         else if (j > 100) kdjText += '，但短線衝太快偏熱';
-                        const kdjColor = kdjPts > 0 ? 'text-emerald-500 font-bold'
-                          : kdjPts < 0 ? 'text-rose-500 font-bold'
-                          : k > d ? 'text-sky-400 font-bold'
-                          : 'text-slate-600 dark:text-slate-300';
+                        const kdjColor = kdjPts > 0 ? 'text-emerald-500 font-bold' : kdjPts < 0 ? 'text-rose-500 font-bold' : k > d ? 'text-sky-400 font-bold' : 'text-slate-600 dark:text-slate-300';
 
                         const kl = String(editingItem.klinePattern || '平盤整理');
                         const klPts = Number(editingItem.techKlinePts) || 0;
@@ -2124,9 +2162,7 @@
                         else if (kl.includes('十字')) klText = '收十字線，多空拉鋸、方向未明';
                         else if (kl.includes('紅')) klText = '小幅收紅偏多，但力道不算太強';
                         else if (kl.includes('黑')) klText = '小幅收黑偏弱，賣方略佔上風';
-                        const klColor = klPts > 0 ? 'text-emerald-500 font-bold'
-                          : klPts < 0 ? 'text-rose-500 font-bold'
-                          : 'text-slate-600 dark:text-slate-300';
+                        const klColor = klPts > 0 ? 'text-emerald-500 font-bold' : klPts < 0 ? 'text-rose-500 font-bold' : 'text-slate-600 dark:text-slate-300';
 
                         const sr = String(editingItem.srStatus || '區間震盪');
                         const srPts = Number(editingItem.techSrPts) || 0;
@@ -2137,9 +2173,7 @@
                         else if (sr.includes('回測') || sr.includes('支撐')) srText = '拉回靠近下方支撐價，觀察能否守穩';
                         else if (sr.includes('遇壓') || sr.includes('壓力')) srText = '漲到近期高點附近，上方容易遇到賣壓';
                         else if (sr.includes('跌破')) srText = '跌破近 20 日低點支撐，短線轉弱需謹慎';
-                        const srColor = srPts > 0 ? 'text-emerald-500 font-bold'
-                          : srPts < 0 ? 'text-rose-500 font-bold'
-                          : 'text-slate-600 dark:text-slate-300';
+                        const srColor = srPts > 0 ? 'text-emerald-500 font-bold' : srPts < 0 ? 'text-rose-500 font-bold' : 'text-slate-600 dark:text-slate-300';
 
                         return (
                           <>
@@ -2183,6 +2217,7 @@
                         );
                       })()}
                     </div>
+
                     <div className="p-2.5 rounded-lg bg-slate-50 dark:bg-slate-900/70 space-y-1.5">
                       {(() => {
                         const rawNews = Number(editingItem.newsScore) || 0;
@@ -2192,33 +2227,18 @@
                         const isClamped = !isOverheat && (50 + rawDelta < 0 || 50 + rawDelta > 100);
                         let newsText = '近 7 日新聞好壞參半或無重大變化，對股價影響中性';
                         let newsColor = 'text-slate-600 dark:text-slate-300';
-                        if (isOverheat) {
-                          newsText = '近期新聞雖然偏多，但股價已漲到高檔，小心「利多出盡」反而回檔';
-                          newsColor = 'text-rose-500 font-bold';
-                        } else if (rawNews > 15) {
-                          newsText = '近 7 日新聞整體偏正面，市場氣氛樂觀';
-                          newsColor = 'text-emerald-500 font-bold';
-                        } else if (rawNews < -15) {
-                          newsText = '近 7 日新聞整體偏負面，短線可能有雜音或賣壓';
-                          newsColor = 'text-rose-500 font-bold';
-                        } else if (rawNews > 5) {
-                          newsText = '近 7 日新聞略偏正面，但影響不算大（整體中性）';
-                          newsColor = 'text-sky-400 font-bold';
-                        } else if (rawNews < -5) {
-                          newsText = '近 7 日新聞略偏負面，但影響不算大（整體中性）';
-                          newsColor = 'text-amber-400 font-bold';
-                        }
+                        if (isOverheat) { newsText = '近期新聞雖然偏多，但股價已漲到高檔，小心「利多出盡」反而回檔'; newsColor = 'text-rose-500 font-bold'; }
+                        else if (rawNews > 15) { newsText = '近 7 日新聞整體偏正面，市場氣氛樂觀'; newsColor = 'text-emerald-500 font-bold'; }
+                        else if (rawNews < -15) { newsText = '近 7 日新聞整體偏負面，短線可能有雜音或賣壓'; newsColor = 'text-rose-500 font-bold'; }
+                        else if (rawNews > 5) { newsText = '近 7 日新聞略偏正面，但影響不算大（整體中性）'; newsColor = 'text-sky-400 font-bold'; }
+                        else if (rawNews < -5) { newsText = '近 7 日新聞略偏負面，但影響不算大（整體中性）'; newsColor = 'text-amber-400 font-bold'; }
 
                         return (
                           <>
                             <div className="font-bold text-amber-400">
                               消息面：{editingItem.newsScoreNorm.toFixed(0)}分
                               <span className="font-normal text-[10px] text-slate-500 dark:text-slate-300 ml-1">
-                                {isOverheat
-                                  ? '（高檔利多警戒，強制壓低至 35 分）'
-                                  : isClamped
-                                  ? `（起跳50・調整${fmtDelta}，上下限 0～100）`
-                                  : `（起跳50・新聞調整 ${fmtDelta}）`}
+                                {isOverheat ? '（高檔利多警戒，強制壓低至 35 分）' : isClamped ? `（起跳50・調整${fmtDelta}，上下限 0～100）` : `（起跳50・新聞調整 ${fmtDelta}）`}
                               </span>
                             </div>
                             <div className="space-y-1 text-[10.5px] text-slate-600 dark:text-slate-300 leading-relaxed">
@@ -2240,6 +2260,7 @@
                         );
                       })()}
                     </div>
+
                     <div className="p-2.5 rounded-lg bg-slate-100/80 dark:bg-slate-800/70 border border-slate-200/70 dark:border-iosLine space-y-1">
                       {(() => {
                         const effSum = Number(editingItem.effWSum) || 100;
@@ -2248,7 +2269,7 @@
                         const pn = Math.max(0, 100 - pf - pt);
                         const minS = Number(editingItem.itemMinScore ?? 55);
                         const verdictText = editingItem.actionType === 'buy'
-                          ? `已達買進門檻（${minS}分），目前符合買進條件`
+                          ? `已達買進門檻（${minS}分），目前符合買進條件${overheatDownscaleEnabled && editingItem.overheatMultiplier < 1 ? `（套用降檔 ×${editingItem.overheatMultiplier}）` : ''}`
                           : editingItem.actionType === 'trim'
                           ? '已觸發減碼／停利條件，建議參考上方減碼提示'
                           : editingItem.score < minS
@@ -2277,6 +2298,7 @@
                         );
                       })()}
                     </div>
+
                     {(() => {
                       const pros = [];
                       const cons = [];
@@ -2297,9 +2319,12 @@
                       if (editingItem.techSrPts > 0) pros.push(`${editingItem.srStatus} +${editingItem.techSrPts}`);
                       else if (editingItem.techSrPts < 0) cons.push(`${editingItem.srStatus} ${editingItem.techSrPts}`);
                       const newsDeltaRounded = Number((Number(editingItem.newsRawDelta) || 0).toFixed(1));
-                      if (editingItem.newsOverheatOverride) cons.push(`利多出盡警戒`);
+                      if (editingItem.newsOverheatOverride) cons.push('利多出盡警戒');
                       else if (editingItem.newsScore > 15) pros.push(`新聞偏多 +${newsDeltaRounded}`);
                       else if (editingItem.newsScore < -15) cons.push(`新聞偏空 ${newsDeltaRounded}`);
+                      if (overheatDownscaleEnabled && editingItem.overheatMultiplier < 1) {
+                        cons.push(`${editingItem.overheatInfo.label}降檔 ×${editingItem.overheatMultiplier}`);
+                      }
 
                       return (
                         <div className="grid grid-cols-2 gap-1.5 text-[10px]">
