@@ -7,7 +7,7 @@
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <meta name="apple-mobile-web-app-title" content="台股量化決策" />
-  <title>台股與ETF量化庫存決策 App v5.9</title>
+  <title>台股與ETF量化庫存決策 App v5.10</title>
   <script src="https://cdn.tailwindcss.com"></script>
   <script crossorigin src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
   <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
@@ -89,7 +89,7 @@
     const { useState, useEffect, useMemo, useRef, useCallback } = React;
 
     const STORAGE_KEY = 'tw_quant_iphone_pwa_v2';
-    const APP_VERSION = 'v5.9';
+    const APP_VERSION = 'v5.10';
     const DEFAULT_GAS_URL = 'https://script.google.com/macros/s/AKfycbyX61H_eb-_R3HIbTNktHpTNm9-uN4_K3IsQhty3XfDXXkKiHhBYObkx2ztTKkVwuiwgA/exec';
 
     const BUSINESS_LIGHTS = {
@@ -238,16 +238,50 @@
         });
     }
 
+    const SIM_2330_DEFAULT_HOLDING = [
+      {
+        id: 'h-2330-sim',
+        ticker: '2330',
+        name: '台積電',
+        type: 'stock',
+        role: 'core',
+        price: 2120,
+        prevClose: 2120,
+        peakPrice: 2120,
+        currentEps: 78.8,
+        estEpsOrDiv: 95.0,
+        fairPeOrYield: 22.0,
+        fairPeSource: '模擬倉預設',
+        fcfScore: 5,
+        yoyGrowth: 32.5,
+        bollingerPctB: 0.42,
+        kdjK: 50,
+        kdjD: 50,
+        kdjJ: 50,
+        klinePattern: '平盤整理',
+        klineScore: 0,
+        supportLevel: 0,
+        resistanceLevel: 0,
+        srStatus: '區間震盪',
+        srScore: 0,
+        newsScore: 0,
+        newsTitle: '',
+        shares: 0,
+        targetPct: 100
+      }
+    ];
+
     function createDefaultAccount(id, name, gasUrl = '', defaultHoldings = []) {
+      const isSim = id === 'acc3';
       return {
         id,
         name,
-        idleCash: id === 'acc1' ? 2500000 : 0,
+        idleCash: id === 'acc1' ? 2500000 : (isSim ? 1000000 : 0),
         includeTrimProceeds: true,
-        maxDeployPct: 40,
+        maxDeployPct: isSim ? 10 : 40,
         cashReservePct: 15,
         coreTrimMode: 'hold',
-        coreTargetPct: 75,
+        coreTargetPct: isSim ? 100 : 75,
         holdings: defaultHoldings,
         tradeLogs: [],
         sheetSourceUrl: gasUrl,
@@ -276,28 +310,34 @@
       };
     }
 
+    const ACCOUNT_IDS = ['acc1', 'acc2', 'acc3'];
+    const DEFAULT_ACCOUNT_NAMES = { acc1: '帳戶 1', acc2: '帳戶 2', acc3: 'AI模擬倉' };
+
     function loadInitialState() {
       try {
         const raw = localStorage.getItem(STORAGE_KEY) || localStorage.getItem('tw_quant_iphone_pwa_v1');
         if (!raw) {
           return {
-            schemaVersion: 2,
+            schemaVersion: 3,
             activeAccountId: 'acc1',
             accounts: {
               acc1: createDefaultAccount('acc1', '帳戶 1', DEFAULT_GAS_URL, INITIAL_HOLDINGS),
-              acc2: createDefaultAccount('acc2', '帳戶 2', '', [])
+              acc2: createDefaultAccount('acc2', '帳戶 2', '', []),
+              acc3: createDefaultAccount('acc3', 'AI模擬倉', '', SIM_2330_DEFAULT_HOLDING)
             },
             global: {}
           };
         }
         const parsed = JSON.parse(raw);
-        if (parsed && parsed.schemaVersion === 2 && parsed.accounts) {
+        if (parsed && (parsed.schemaVersion === 2 || parsed.schemaVersion === 3) && parsed.accounts) {
           const acc1 = normalizeAccount(parsed.accounts.acc1, 'acc1', '帳戶 1', DEFAULT_GAS_URL, INITIAL_HOLDINGS);
           const acc2 = normalizeAccount(parsed.accounts.acc2, 'acc2', '帳戶 2', '', []);
+          const acc3 = normalizeAccount(parsed.accounts.acc3, 'acc3', 'AI模擬倉', '', SIM_2330_DEFAULT_HOLDING);
+          const validActive = ACCOUNT_IDS.includes(parsed.activeAccountId) ? parsed.activeAccountId : 'acc1';
           return {
-            schemaVersion: 2,
-            activeAccountId: parsed.activeAccountId === 'acc2' ? 'acc2' : 'acc1',
-            accounts: { acc1, acc2 },
+            schemaVersion: 3,
+            activeAccountId: validActive,
+            accounts: { acc1, acc2, acc3 },
             global: parsed.global && typeof parsed.global === 'object' ? parsed.global : {}
           };
         }
@@ -316,11 +356,12 @@
           INITIAL_HOLDINGS
         );
         return {
-          schemaVersion: 2,
+          schemaVersion: 3,
           activeAccountId: 'acc1',
           accounts: {
             acc1: migratedAcc1,
-            acc2: createDefaultAccount('acc2', '帳戶 2', '', [])
+            acc2: createDefaultAccount('acc2', '帳戶 2', '', []),
+            acc3: createDefaultAccount('acc3', 'AI模擬倉', '', SIM_2330_DEFAULT_HOLDING)
           },
           global: {
             overheatDownscaleEnabled: typeof parsed?.overheatDownscaleEnabled === 'boolean' ? parsed.overheatDownscaleEnabled : true,
@@ -335,11 +376,12 @@
         };
       } catch {
         return {
-          schemaVersion: 2,
+          schemaVersion: 3,
           activeAccountId: 'acc1',
           accounts: {
             acc1: createDefaultAccount('acc1', '帳戶 1', DEFAULT_GAS_URL, INITIAL_HOLDINGS),
-            acc2: createDefaultAccount('acc2', '帳戶 2', '', [])
+            acc2: createDefaultAccount('acc2', '帳戶 2', '', []),
+            acc3: createDefaultAccount('acc3', 'AI模擬倉', '', SIM_2330_DEFAULT_HOLDING)
           },
           global: {}
         };
@@ -458,19 +500,24 @@
 
     function App() {
       const saved = useMemo(() => loadInitialState(), []);
-      const initAccId = saved?.activeAccountId === 'acc2' ? 'acc2' : 'acc1';
-      const initAcc = saved?.accounts?.[initAccId] || createDefaultAccount(initAccId, initAccId === 'acc1' ? '帳戶 1' : '帳戶 2', initAccId === 'acc1' ? DEFAULT_GAS_URL : '', initAccId === 'acc1' ? INITIAL_HOLDINGS : []);
+      const initAccId = ACCOUNT_IDS.includes(saved?.activeAccountId) ? saved.activeAccountId : 'acc1';
+      const initAcc = saved?.accounts?.[initAccId] || createDefaultAccount(initAccId, DEFAULT_ACCOUNT_NAMES[initAccId], initAccId === 'acc1' ? DEFAULT_GAS_URL : '', initAccId === 'acc3' ? SIM_2330_DEFAULT_HOLDING : INITIAL_HOLDINGS);
       const initGlobal = saved?.global || {};
 
       const [activeAccountId, setActiveAccountId] = useState(initAccId);
       const [accountNames, setAccountNames] = useState(() => ({
         acc1: saved?.accounts?.acc1?.name || '帳戶 1',
-        acc2: saved?.accounts?.acc2?.name || '帳戶 2'
+        acc2: saved?.accounts?.acc2?.name || '帳戶 2',
+        acc3: saved?.accounts?.acc3?.name || 'AI模擬倉'
       }));
       const accountsStoreRef = useRef(saved?.accounts || {
         acc1: createDefaultAccount('acc1', '帳戶 1', DEFAULT_GAS_URL, INITIAL_HOLDINGS),
-        acc2: createDefaultAccount('acc2', '帳戶 2', '', [])
+        acc2: createDefaultAccount('acc2', '帳戶 2', '', []),
+        acc3: createDefaultAccount('acc3', 'AI模擬倉', '', SIM_2330_DEFAULT_HOLDING)
       });
+      const [feeDiscount, setFeeDiscount] = useState(() =>
+        typeof initGlobal.feeDiscount === 'number' ? initGlobal.feeDiscount : 0.6
+      );
 
       const [activeTab, setActiveTab] = useState('portfolio');
       const [idleCash, setIdleCash] = useState(() => initAcc.idleCash);
@@ -566,7 +613,7 @@
 
       const buildCurrentAccountSnapshot = useCallback(() => ({
         id: activeAccountId,
-        name: accountNames[activeAccountId] || (activeAccountId === 'acc1' ? '帳戶 1' : '帳戶 2'),
+        name: accountNames[activeAccountId] || DEFAULT_ACCOUNT_NAMES[activeAccountId],
         idleCash,
         includeTrimProceeds,
         maxDeployPct,
@@ -581,13 +628,13 @@
       }), [activeAccountId, accountNames, idleCash, includeTrimProceeds, maxDeployPct, cashReservePct, coreTrimMode, coreTargetPct, holdings, tradeLogs, sheetSourceUrl, gasVersion, lastUpdatedTime]);
 
       const switchAccount = useCallback((targetId) => {
-        if (targetId === activeAccountId || (targetId !== 'acc1' && targetId !== 'acc2')) return;
+        if (targetId === activeAccountId || !ACCOUNT_IDS.includes(targetId)) return;
         const currentSnap = buildCurrentAccountSnapshot();
         accountsStoreRef.current = {
           ...accountsStoreRef.current,
           [activeAccountId]: currentSnap
         };
-        const target = accountsStoreRef.current[targetId] || createDefaultAccount(targetId, targetId === 'acc1' ? '帳戶 1' : '帳戶 2', targetId === 'acc1' ? DEFAULT_GAS_URL : '', targetId === 'acc1' ? INITIAL_HOLDINGS : []);
+        const target = accountsStoreRef.current[targetId] || createDefaultAccount(targetId, DEFAULT_ACCOUNT_NAMES[targetId], targetId === 'acc1' ? DEFAULT_GAS_URL : '', targetId === 'acc3' ? SIM_2330_DEFAULT_HOLDING : INITIAL_HOLDINGS);
         setActiveAccountId(targetId);
         setIdleCash(target.idleCash);
         setIncludeTrimProceeds(target.includeTrimProceeds);
@@ -614,13 +661,14 @@
           ...accountsStoreRef.current,
           [activeAccountId]: currentSnap,
           acc1: activeAccountId === 'acc1' ? currentSnap : { ...(accountsStoreRef.current.acc1 || createDefaultAccount('acc1', '帳戶 1', DEFAULT_GAS_URL, INITIAL_HOLDINGS)), name: accountNames.acc1 || '帳戶 1' },
-          acc2: activeAccountId === 'acc2' ? currentSnap : { ...(accountsStoreRef.current.acc2 || createDefaultAccount('acc2', '帳戶 2', '', [])), name: accountNames.acc2 || '帳戶 2' }
+          acc2: activeAccountId === 'acc2' ? currentSnap : { ...(accountsStoreRef.current.acc2 || createDefaultAccount('acc2', '帳戶 2', '', [])), name: accountNames.acc2 || '帳戶 2' },
+          acc3: activeAccountId === 'acc3' ? currentSnap : { ...(accountsStoreRef.current.acc3 || createDefaultAccount('acc3', 'AI模擬倉', '', SIM_2330_DEFAULT_HOLDING)), name: accountNames.acc3 || 'AI模擬倉' }
         };
         try {
           localStorage.setItem(
             STORAGE_KEY,
             JSON.stringify({
-              schemaVersion: 2,
+              schemaVersion: 3,
               activeAccountId,
               accounts: accountsStoreRef.current,
               global: {
@@ -631,12 +679,13 @@
                 minScore,
                 businessLight,
                 trackInterval,
-                theme
+                theme,
+                feeDiscount
               }
             })
           );
         } catch {}
-      }, [activeAccountId, accountNames, buildCurrentAccountSnapshot, overheatDownscaleEnabled, scoreTierEnabled, marketInfo, weights, minScore, businessLight, trackInterval, theme]);
+      }, [activeAccountId, accountNames, buildCurrentAccountSnapshot, overheatDownscaleEnabled, scoreTierEnabled, marketInfo, weights, minScore, businessLight, trackInterval, theme, feeDiscount]);
 
       const triggerPriceTick = useCallback(
         async (manual = false) => {
@@ -1093,6 +1142,86 @@
         };
       }, [enrichedLogs, logFilter]);
 
+      const simComparison = useMemo(() => {
+        const calcFee = (amt) => (amt > 0 ? Math.max(1, Math.floor(amt * 0.001425 * feeDiscount)) : 0);
+        const targetLogs = enrichedLogs
+          .filter((l) => l.code === '2330' && (l.actualShares > 0 || l.recShares > 0) && (l.actualPrice > 0 || l.recPrice > 0))
+          .slice()
+          .sort((a, b) => String(a.date || '').localeCompare(String(b.date || '')));
+        const holding2330 = holdings.find((h) => normalizeTicker(h.ticker) === '2330');
+        const currentPrice = Number(holding2330?.price) || (targetLogs.length ? Number(targetLogs[targetLogs.length - 1].currentPrice || targetLogs[targetLogs.length - 1].actualPrice || targetLogs[targetLogs.length - 1].recPrice) : 0);
+
+        if (targetLogs.length === 0 || currentPrice <= 0) {
+          return { count: 0, currentPrice, aiShares: 0, aiCost: 0, aiFees: 0, aiAvgCost: 0, aiRoi: null, dcaShares: 0, dcaCost: 0, dcaFees: 0, dcaAvgCost: 0, dcaRoi: null, costDiffPct: null, highScore: { n: 0, avg: null }, lowScore: { n: 0, avg: null } };
+        }
+
+        let aiShares = 0;
+        let aiGross = 0;
+        let aiFees = 0;
+        const highRois = [];
+        const lowRois = [];
+
+        targetLogs.forEach((l) => {
+          const px = l.actualPrice > 0 ? l.actualPrice : l.recPrice;
+          const sh = l.actualShares > 0 ? l.actualShares : l.recShares;
+          const gross = px * sh;
+          const fee = calcFee(gross);
+          aiShares += sh;
+          aiGross += gross;
+          aiFees += fee;
+          const roi = px > 0 ? ((currentPrice - px) / px) * 100 : null;
+          if (roi !== null) {
+            if (l.score >= 70) highRois.push(roi);
+            else lowRois.push(roi);
+          }
+        });
+
+        const aiCost = aiGross + aiFees;
+        const aiAvgCost = aiShares > 0 ? aiCost / aiShares : 0;
+        const aiVal = aiShares * currentPrice;
+        const aiRoi = aiCost > 0 ? ((aiVal - aiCost) / aiCost) * 100 : null;
+
+        // 對照組：相同總投入金額，平均分配在相同交易日數定期定額買入 2330
+        const dailyBudget = aiGross / targetLogs.length;
+        let dcaShares = 0;
+        let dcaGross = 0;
+        let dcaFees = 0;
+        targetLogs.forEach((l) => {
+          const px = l.actualPrice > 0 ? l.actualPrice : l.recPrice;
+          if (px > 0) {
+            const sh = dailyBudget / px; // 允許小數以公平比較相同本金
+            const fee = calcFee(dailyBudget);
+            dcaShares += sh;
+            dcaGross += dailyBudget;
+            dcaFees += fee;
+          }
+        });
+        const dcaCost = dcaGross + dcaFees;
+        const dcaAvgCost = dcaShares > 0 ? dcaCost / dcaShares : 0;
+        const dcaVal = dcaShares * currentPrice;
+        const dcaRoi = dcaCost > 0 ? ((dcaVal - dcaCost) / dcaCost) * 100 : null;
+        const costDiffPct = dcaAvgCost > 0 ? ((aiAvgCost - dcaAvgCost) / dcaAvgCost) * 100 : null;
+
+        const avgArr = (arr) => (arr.length ? Number((arr.reduce((a, b) => a + b, 0) / arr.length).toFixed(2)) : null);
+        return {
+          count: targetLogs.length,
+          currentPrice,
+          aiShares: Math.round(aiShares),
+          aiCost: Math.round(aiCost),
+          aiFees: Math.round(aiFees),
+          aiAvgCost,
+          aiRoi,
+          dcaShares: Number(dcaShares.toFixed(1)),
+          dcaCost: Math.round(dcaCost),
+          dcaFees: Math.round(dcaFees),
+          dcaAvgCost,
+          dcaRoi,
+          costDiffPct,
+          highScore: { n: highRois.length, avg: avgArr(highRois) },
+          lowScore: { n: lowRois.length, avg: avgArr(lowRois) }
+        };
+      }, [enrichedLogs, holdings, feeDiscount]);
+
       const openLogModal = useCallback((item = null) => {
         setLogDate(new Date().toISOString().slice(0, 10));
         if (item) {
@@ -1263,7 +1392,7 @@
       const handleCopyOrderSummary = () => {
         const buys = analyzed.items.filter((i) => i.actionType === 'buy' && i.buyShares > 0);
         const trims = analyzed.items.filter((i) => i.actionType === 'trim' && i.trimShares > 0);
-        const lines = [`【${accountNames[activeAccountId] || (activeAccountId === 'acc1' ? '帳戶 1' : '帳戶 2')}・台股客觀量化下單清單】`];
+        const lines = [`【${accountNames[activeAccountId] || DEFAULT_ACCOUNT_NAMES[activeAccountId]}・台股客觀量化下單清單】`];
         lines.push(`大盤位階：${marketInfo?.status === 'bull' ? '多頭排列' : marketInfo?.status === 'bear' ? '破季線(逢低分批)' : '中性整理'}`);
         lines.push(`景氣燈號：${(BUSINESS_LIGHTS[businessLight] || BUSINESS_LIGHTS.green).label} (${(BUSINESS_LIGHTS[businessLight] || BUSINESS_LIGHTS.green).desc})`);
         lines.push(`過熱降檔乘數：${overheatDownscaleEnabled ? '啟用' : '關閉'}`);
@@ -1332,21 +1461,24 @@
               {isRefreshing ? '同步中...' : '刷新報價'}
             </button>
             </div>
-            <div className="grid grid-cols-2 gap-1.5 p-1 rounded-xl bg-slate-100 dark:bg-slate-900/90 border border-slate-200 dark:border-iosLine">
-              {['acc1', 'acc2'].map((aid) => {
+            <div className="grid grid-cols-3 gap-1 p-1 rounded-xl bg-slate-100 dark:bg-slate-900/90 border border-slate-200 dark:border-iosLine">
+              {ACCOUNT_IDS.map((aid) => {
                 const active = activeAccountId === aid;
+                const activeCls = aid === 'acc3'
+                  ? 'bg-violet-600 text-white shadow-sm'
+                  : 'bg-blue-600 text-white shadow-sm';
                 return (
                   <button
                     key={aid}
                     type="button"
                     onClick={() => switchAccount(aid)}
-                    className={`min-h-[32px] px-2.5 rounded-lg text-xs font-bold truncate transition ${
+                    className={`min-h-[32px] px-1.5 rounded-lg text-[11px] font-bold truncate transition ${
                       active
-                        ? 'bg-blue-600 text-white shadow-sm'
+                        ? activeCls
                         : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
                     }`}
                   >
-                    {accountNames[aid] || (aid === 'acc1' ? '帳戶 1' : '帳戶 2')}
+                    {accountNames[aid] || DEFAULT_ACCOUNT_NAMES[aid]}
                   </button>
                 );
               })}
@@ -1657,6 +1789,59 @@
                     + 新增日誌
                   </button>
                 </div>
+
+                {activeAccountId === 'acc3' && (
+                  <section className="rounded-2xl bg-white dark:bg-iosCard border border-violet-500/40 p-3.5 space-y-2.5 shadow-sm">
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-1.5">
+                        <span className="text-xs font-extrabold text-violet-500 dark:text-violet-300">🤖 2330 模擬倉 vs 定期定額 (DCA)</span>
+                      </div>
+                      <span className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-violet-500/15 text-violet-400 font-bold">
+                        {simComparison.count} 筆・手續費 {feeDiscount}折
+                      </span>
+                    </div>
+                    {simComparison.count === 0 ? (
+                      <p className="text-[11px] text-slate-500 dark:text-slate-400 leading-relaxed">
+                        尚未有 2330 模擬成交紀錄。在帳戶 3 綁定 GAS 腳本並設定每日 14:00 觸發器後，這裡會自動計算含手續費的平均成本與 DCA 對照組勝負。
+                      </p>
+                    ) : (
+                      <>
+                        <div className="grid grid-cols-2 gap-2 text-[11px]">
+                          <div className="p-2.5 rounded-xl bg-violet-500/10 border border-violet-500/25 space-y-0.5">
+                            <div className="font-bold text-violet-400">AI 模擬倉（動態買進）</div>
+                            <div className="font-mono text-slate-700 dark:text-slate-200">均價 ${simComparison.aiAvgCost.toFixed(1)}</div>
+                            <div className="font-mono text-[10px] text-slate-500 dark:text-slate-400">
+                              {simComparison.aiShares} 股・含費 ${simComparison.aiFees.toLocaleString()}
+                            </div>
+                            <div className={`font-mono font-bold ${simComparison.aiRoi >= 0 ? 'text-rose-500 dark:text-rose-400' : 'text-emerald-500'}`}>
+                              報酬 {simComparison.aiRoi !== null ? `${simComparison.aiRoi >= 0 ? '+' : ''}${simComparison.aiRoi.toFixed(2)}%` : '--'}
+                            </div>
+                          </div>
+                          <div className="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-900/80 border border-slate-200 dark:border-iosLine space-y-0.5">
+                            <div className="font-bold text-slate-600 dark:text-slate-300">DCA 對照組（同額平分）</div>
+                            <div className="font-mono text-slate-700 dark:text-slate-200">均價 ${simComparison.dcaAvgCost.toFixed(1)}</div>
+                            <div className="font-mono text-[10px] text-slate-500 dark:text-slate-400">
+                              {simComparison.dcaShares} 股・含費 ${simComparison.dcaFees.toLocaleString()}
+                            </div>
+                            <div className={`font-mono font-bold ${simComparison.dcaRoi >= 0 ? 'text-rose-500 dark:text-rose-400' : 'text-emerald-500'}`}>
+                              報酬 {simComparison.dcaRoi !== null ? `${simComparison.dcaRoi >= 0 ? '+' : ''}${simComparison.dcaRoi.toFixed(2)}%` : '--'}
+                            </div>
+                          </div>
+                        </div>
+                        <div className="flex items-center justify-between text-[10.5px] px-2.5 py-1.5 rounded-lg bg-slate-50 dark:bg-slate-900/70 font-mono">
+                          <span className={simComparison.costDiffPct <= 0 ? 'text-emerald-500 font-bold' : 'text-amber-500 font-bold'}>
+                            {simComparison.costDiffPct <= 0
+                              ? `✓ AI 均價比 DCA 低 ${Math.abs(simComparison.costDiffPct).toFixed(2)}%`
+                              : `DCA 均價比 AI 低 ${Math.abs(simComparison.costDiffPct).toFixed(2)}%`}
+                          </span>
+                          <span className="text-slate-500 dark:text-slate-400">
+                            ≥70分：{simComparison.highScore.avg !== null ? `${simComparison.highScore.avg >= 0 ? '+' : ''}${simComparison.highScore.avg}%` : '--'} ({simComparison.highScore.n}) / &lt;70：{simComparison.lowScore.avg !== null ? `${simComparison.lowScore.avg >= 0 ? '+' : ''}${simComparison.lowScore.avg}%` : '--'} ({simComparison.lowScore.n})
+                          </span>
+                        </div>
+                      </>
+                    )}
+                  </section>
+                )}
 
                 <section className="grid grid-cols-3 gap-2">
                   <div className="rounded-2xl bg-white dark:bg-iosCard border border-slate-200 dark:border-iosLine p-3 text-center">
@@ -2116,24 +2301,36 @@
                       目前：{accountNames[activeAccountId]}
                     </span>
                   </div>
-                  <div className="grid grid-cols-2 gap-2">
-                    {['acc1', 'acc2'].map((aid) => (
+                  <div className="grid grid-cols-3 gap-2">
+                    {ACCOUNT_IDS.map((aid) => (
                       <div key={aid} className="space-y-1">
-                        <label className="text-[11px] text-slate-500 dark:text-slate-400">
-                          {aid === 'acc1' ? '帳戶 1 名稱' : '帳戶 2 名稱'}
+                        <label className="text-[10.5px] text-slate-500 dark:text-slate-400">
+                          {aid === 'acc1' ? '帳戶 1' : aid === 'acc2' ? '帳戶 2' : '帳戶 3 (模擬)'}
                         </label>
                         <input
                           type="text"
                           value={accountNames[aid]}
                           onChange={(e) => setAccountNames((prev) => ({ ...prev, [aid]: e.target.value }))}
-                          placeholder={aid === 'acc1' ? '例如：國泰主帳戶' : '例如：元大存股'}
-                          className="w-full min-h-[40px] px-3 rounded-xl bg-slate-100 dark:bg-slate-900 border border-slate-300 dark:border-iosLine text-xs font-bold"
+                          placeholder={aid === 'acc1' ? '國泰主帳戶' : aid === 'acc2' ? '元大存股' : 'AI模擬倉'}
+                          className="w-full min-h-[38px] px-2 rounded-xl bg-slate-100 dark:bg-slate-900 border border-slate-300 dark:border-iosLine text-[11px] font-bold"
                         />
                       </div>
                     ))}
                   </div>
+                  <div className="flex items-center justify-between pt-2 border-t border-slate-200 dark:border-iosLine">
+                    <span className="text-[11px] text-slate-500 dark:text-slate-400">模擬倉零股手續費折數（預設 0.6 折）</span>
+                    <input
+                      type="number"
+                      step="0.05"
+                      min="0.1"
+                      max="1"
+                      value={feeDiscount}
+                      onChange={(e) => setFeeDiscount(Math.max(0.1, Math.min(1, Number(e.target.value) || 0.6)))}
+                      className="w-20 min-h-[36px] rounded-xl bg-slate-100 dark:bg-slate-900 border border-slate-300 dark:border-iosLine text-center font-mono font-bold text-xs"
+                    />
+                  </div>
                   <p className="text-[11px] text-slate-500 dark:text-slate-400 leading-relaxed">
-                    兩個帳戶的持股清單、閒置現金、資金風控 %、核心目標 %、交易日誌與 GAS 網址皆完全獨立。
+                    三個帳戶的持股清單、閒置現金、資金風控 %、核心目標 %、交易日誌與 GAS 網址皆完全獨立。
                   </p>
                 </section>
 
