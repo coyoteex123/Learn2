@@ -80,7 +80,20 @@
  background: rgba(148, 163, 184, 0.25);
  border-radius: 999px;
  }
- </style>
+     /* iPhone 水平滑動表格專用 */
+    .portfolio-scroll {
+      -webkit-overflow-scrolling: touch;
+    }
+    .sticky-col-shadow {
+      box-shadow: 4px 0 8px -2px rgba(15, 23, 42, 0.12);
+    }
+    html.dark .sticky-col-shadow {
+      box-shadow: 4px 0 10px -2px rgba(0, 0, 0, 0.55);
+    }
+    .tabular-nums {
+      font-variant-numeric: tabular-nums;
+    }
+</style>
 </head>
 <body>
  <div id="root"></div>
@@ -1583,7 +1596,41 @@
  </button>
  </div>
 
- <section className="space-y-3">
+ <section className="rounded-2xl bg-white dark:bg-iosCard border border-slate-200 dark:border-iosLine overflow-hidden shadow-sm">
+ <div className="portfolio-scroll w-full overflow-x-auto">
+ <table className="w-max min-w-full border-separate border-spacing-0 tabular-nums">
+ <thead>
+ <tr className="text-[11px] font-bold text-slate-500 dark:text-slate-400">
+ <th className="sticky left-0 z-20 bg-slate-50 dark:bg-slate-900 border-b border-slate-200 dark:border-iosLine px-3 py-2.5 text-left min-w-[116px] max-w-[126px] sticky-col-shadow">
+ 庫存股
+ </th>
+ <th className="bg-slate-50 dark:bg-slate-900 border-b border-slate-200 dark:border-iosLine px-2.5 py-2.5 text-right whitespace-nowrap min-w-[78px]">
+ 客觀總分
+ </th>
+ <th className="bg-slate-50 dark:bg-slate-900 border-b border-slate-200 dark:border-iosLine px-2.5 py-2.5 text-right whitespace-nowrap min-w-[82px]">
+ 股價<br />漲跌幅
+ </th>
+ <th className="bg-slate-50 dark:bg-slate-900 border-b border-slate-200 dark:border-iosLine px-2.5 py-2.5 text-right whitespace-nowrap min-w-[92px]">
+ EPS / 配息
+ </th>
+ <th className="bg-slate-50 dark:bg-slate-900 border-b border-slate-200 dark:border-iosLine px-2.5 py-2.5 text-right whitespace-nowrap min-w-[88px]">
+ KDJ狀態
+ </th>
+ <th className="bg-slate-50 dark:bg-slate-900 border-b border-slate-200 dark:border-iosLine px-2.5 py-2.5 text-right whitespace-nowrap min-w-[72px]">
+ 新聞情緒
+ </th>
+ <th className="bg-slate-50 dark:bg-slate-900 border-b border-slate-200 dark:border-iosLine px-2.5 py-2.5 text-right whitespace-nowrap min-w-[104px]">
+ 布林%B / K線
+ </th>
+ <th className="bg-slate-50 dark:bg-slate-900 border-b border-slate-200 dark:border-iosLine px-2.5 py-2.5 text-right whitespace-nowrap min-w-[110px]">
+ 持股 / 配置
+ </th>
+ <th className="bg-slate-50 dark:bg-slate-900 border-b border-slate-200 dark:border-iosLine px-3 py-2.5 text-left whitespace-nowrap min-w-[160px]">
+ 決策 / 操作
+ </th>
+ </tr>
+ </thead>
+ <tbody>
  {analyzed.items.map((item) => {
  const flashCls = flashMap[item.id] === 'up' ? 'animate-flash-up' : flashMap[item.id] === 'down' ? 'animate-flash-down' : '';
  const baseRef = item.prevClose || item.price;
@@ -1591,94 +1638,131 @@
  const isUp = priceDiff > 0.0001;
  const isDown = priceDiff < -0.0001;
  const pctBPercent = Math.max(0, Math.min(100, item.bollingerPctB * 100));
-
- return (
- <div
- key={item.id}
- onClick={() => setEditingId(item.id)}
- className={`rounded-2xl bg-white dark:bg-iosCard border border-slate-200 dark:border-iosLine p-4 shadow-sm active:scale-[0.99] transition cursor-pointer ${flashCls}`}
- >
- <div className="flex items-start justify-between gap-2">
- <div>
- <div className="flex items-center gap-1.5 flex-wrap">
- <span className="font-mono font-extrabold text-sm text-slate-900 dark:text-white">{item.ticker}</span>
- <span className="text-xs font-bold text-slate-700 dark:text-slate-200 truncate max-w-[130px]">{item.name}</span>
- <span className={`text-[9px] px-1.5 py-0.5 rounded font-bold shrink-0 ${
- item.role === 'core'
- ? 'bg-indigo-500/20 text-indigo-400 border border-indigo-500/30'
- : 'bg-amber-500/20 text-amber-400 border border-amber-500/30'
- }`}>
- {item.role === 'core' ? '核心' : '衛星'}
- </span>
- {overheatDownscaleEnabled && item.overheatMultiplier < 1 && (
- <span className={`text-[9px] px-1.5 py-0.5 rounded font-bold border shrink-0 ${item.overheatInfo.badgeClass}`}>
- 降檔 ×{item.overheatMultiplier}
- </span>
- )}
- {scoreTierEnabled && item.actionType === 'buy' && item.scoreTierMultiplier < 1 && (
- <span className={`text-[9px] px-1.5 py-0.5 rounded font-bold border shrink-0 ${item.scoreTierInfo.badgeClass}`}>
- {item.scoreTierInfo.label} ×{item.scoreTierMultiplier}
- </span>
- )}
- </div>
- <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
- {formatLotsAndShares(item.shares)} ・ 目前 {item.currentPct.toFixed(1)}% / 目標 {item.targetPct}%
- </div>
- </div>
-
- <div className="text-right">
- <div className={`font-mono font-extrabold text-lg ${isUp ? 'text-rose-500 dark:text-rose-400' : isDown ? 'text-emerald-600 dark:text-emerald-400' : 'text-slate-900 dark:text-white'}`}>
- ${item.price}
- </div>
- <div className={`font-mono text-[11px] font-semibold ${isUp ? 'text-rose-500 dark:text-rose-400' : isDown ? 'text-emerald-600 dark:text-emerald-400' : 'text-slate-400'}`}>
- {isUp ? `▲ +${Number(priceDiff.toFixed(2))} (+${item.dayChangePct.toFixed(2)}%)` : isDown ? `▼ ${Number(priceDiff.toFixed(2))} (${item.dayChangePct.toFixed(2)}%)` : `0 (0.00%)`}
- </div>
- </div>
- </div>
-
- <div className="grid grid-cols-4 gap-1.5 mt-3 pt-3 border-t border-slate-100 dark:border-iosLine text-center">
- <div className="bg-slate-50 dark:bg-slate-900/70 rounded-xl py-1.5 px-1">
- <div className="text-[10px] text-slate-500 dark:text-slate-400">客觀總分</div>
- <div className="font-mono font-bold text-xs text-sky-600 dark:text-sky-300">{item.score.toFixed(0)}分</div>
- </div>
- <div className="bg-slate-50 dark:bg-slate-900/70 rounded-xl py-1.5 px-1">
- <div className="text-[10px] text-slate-500 dark:text-slate-400">{item.type === 'stock' ? '現/預估EPS' : '年配息/殖利率'}</div>
- <div className="font-mono font-bold text-[11px] text-emerald-500 dark:text-emerald-300">
- {item.type === 'stock'
- ? `${Number(item.currentEps).toFixed(1)}/${Number(item.estEpsOrDiv).toFixed(1)}`
- : `${Number(item.estEpsOrDiv).toFixed(2)}/${item.metricVal.toFixed(1)}%`}
- </div>
- </div>
- <div className="bg-slate-50 dark:bg-slate-900/70 rounded-xl py-1.5 px-1">
- <div className="text-[10px] text-slate-500 dark:text-slate-400">KDJ狀態</div>
- <div className={`font-bold text-[11px] leading-tight ${
- item.kdjK <= 25 ? 'text-emerald-500' :
- item.kdjK >= 80 ? 'text-rose-500' :
- item.kdjK > item.kdjD ? 'text-sky-400' : 'text-amber-400'
- }`}>
- {item.kdjK <= 25 && item.kdjK > item.kdjD ? '低檔金叉' :
+ const kdjStatusText =
+ item.kdjK <= 25 && item.kdjK > item.kdjD ? '低檔金叉' :
  item.kdjK <= 25 ? '超賣低檔' :
  item.kdjK >= 80 && item.kdjK < item.kdjD ? '高檔死叉' :
  item.kdjK >= 80 ? '高檔過熱' :
- item.kdjK > item.kdjD ? '偏多向上' : '偏空向下'}
+ item.kdjK > item.kdjD ? '偏多向上' : '偏空向下';
+ const kdjColor =
+ item.kdjK <= 25 ? 'text-emerald-500' :
+ item.kdjK >= 80 ? 'text-rose-500' :
+ item.kdjK > item.kdjD ? 'text-sky-500 dark:text-sky-400' : 'text-amber-500 dark:text-amber-400';
+
+ return (
+ <tr
+ key={item.id}
+ onClick={() => setEditingId(item.id)}
+ className={`cursor-pointer active:bg-slate-50 dark:active:bg-slate-900/70 transition ${flashCls}`}
+ >
+ {/* 左側固定欄：庫存股 */}
+ <td className="sticky left-0 z-10 bg-white dark:bg-iosCard border-b border-slate-100 dark:border-slate-800/80 px-3 py-3 align-middle min-w-[116px] max-w-[126px] sticky-col-shadow">
+ <div className="text-[13px] font-bold text-slate-900 dark:text-white leading-tight break-words">
+ {item.name}
  </div>
- <div className="font-mono text-[8.5px] text-slate-400 tracking-tight">K{Math.round(item.kdjK)} D{Math.round(item.kdjD)} J{Math.round(item.kdjJ)}</div>
+ <div className="flex items-center gap-1 mt-1 flex-wrap">
+ <span className={`text-[9px] px-1 py-0.5 rounded font-bold leading-none ${
+ item.role === 'core'
+ ? 'bg-indigo-500/20 text-indigo-500 dark:text-indigo-300'
+ : 'bg-amber-500/20 text-amber-600 dark:text-amber-300'
+ }`}>
+ {item.role === 'core' ? '核' : '衛'}
+ </span>
+ <span className="font-mono text-[11px] font-semibold text-slate-500 dark:text-slate-400">
+ {item.ticker}
+ </span>
  </div>
- <div className="bg-slate-50 dark:bg-slate-900/70 rounded-xl py-1.5 px-1">
- <div className="text-[10px] text-slate-500 dark:text-slate-400">新聞情緒</div>
- <div className={`font-mono font-bold text-xs ${item.newsScore > 15 ? 'text-rose-500 dark:text-rose-400' : item.newsScore < -15 ? 'text-emerald-600 dark:text-emerald-400' : 'text-slate-400'}`}>
+ </td>
+
+ {/* 第 1 滑動欄（原今日損益位置）：客觀總分 */}
+ <td className="border-b border-slate-100 dark:border-slate-800/80 px-2.5 py-3 text-right align-middle whitespace-nowrap">
+ <div className={`font-mono text-[15px] font-extrabold leading-tight ${
+ item.actionType === 'buy'
+ ? 'text-rose-500 dark:text-rose-400'
+ : item.actionType === 'trim'
+ ? 'text-emerald-600 dark:text-emerald-400'
+ : 'text-sky-600 dark:text-sky-300'
+ }`}>
+ {item.score.toFixed(0)}分
+ </div>
+ <div className="text-[10px] font-semibold text-slate-500 dark:text-slate-400 mt-0.5">
+ {item.actionType === 'buy' ? '建議買進' : item.actionType === 'trim' ? '建議減碼' : '觀望續抱'}
+ </div>
+ </td>
+
+ {/* 依序往右 2：股價 / 漲跌幅 */}
+ <td className="border-b border-slate-100 dark:border-slate-800/80 px-2.5 py-3 text-right align-middle whitespace-nowrap">
+ <div className={`font-mono text-[14px] font-bold leading-tight ${
+ isUp ? 'text-rose-500 dark:text-rose-400' : isDown ? 'text-emerald-600 dark:text-emerald-400' : 'text-slate-900 dark:text-white'
+ }`}>
+ {item.price}
+ </div>
+ <div className={`font-mono text-[11px] font-semibold mt-0.5 ${
+ isUp ? 'text-rose-500 dark:text-rose-400' : isDown ? 'text-emerald-600 dark:text-emerald-400' : 'text-slate-400'
+ }`}>
+ {isUp ? `+${item.dayChangePct.toFixed(2)}%` : isDown ? `${item.dayChangePct.toFixed(2)}%` : '0.00%'}
+ </div>
+ </td>
+
+ {/* 依序往右 3：EPS / 殖利率 */}
+ <td className="border-b border-slate-100 dark:border-slate-800/80 px-2.5 py-3 text-right align-middle whitespace-nowrap">
+ <div className="font-mono text-[12px] font-bold text-emerald-600 dark:text-emerald-300 leading-tight">
+ {item.type === 'stock'
+ ? `${Number(item.currentEps).toFixed(1)} / ${Number(item.estEpsOrDiv).toFixed(1)}`
+ : `${Number(item.estEpsOrDiv).toFixed(2)}元`}
+ </div>
+ <div className="text-[10px] text-slate-500 dark:text-slate-400 mt-0.5">
+ {item.type === 'stock' ? '現/預估EPS' : `殖利率 ${item.metricVal.toFixed(1)}%`}
+ </div>
+ </td>
+
+ {/* 依序往右 4：KDJ 狀態 */}
+ <td className="border-b border-slate-100 dark:border-slate-800/80 px-2.5 py-3 text-right align-middle whitespace-nowrap">
+ <div className={`text-[12px] font-bold leading-tight ${kdjColor}`}>
+ {kdjStatusText}
+ </div>
+ <div className="font-mono text-[10px] text-slate-500 dark:text-slate-400 mt-0.5">
+ {Math.round(item.kdjK)}/{Math.round(item.kdjD)}/{Math.round(item.kdjJ)}
+ </div>
+ </td>
+
+ {/* 依序往右 5：新聞情緒 */}
+ <td className="border-b border-slate-100 dark:border-slate-800/80 px-2.5 py-3 text-right align-middle whitespace-nowrap">
+ <div className={`font-mono text-[13px] font-bold leading-tight ${
+ item.newsScore > 15 ? 'text-rose-500 dark:text-rose-400' : item.newsScore < -15 ? 'text-emerald-600 dark:text-emerald-400' : 'text-slate-500 dark:text-slate-400'
+ }`}>
  {item.newsScore > 0 ? `+${item.newsScore}` : item.newsScore}
  </div>
+ <div className="text-[10px] text-slate-500 dark:text-slate-400 mt-0.5">
+ {item.newsTag}
  </div>
- </div>
+ </td>
 
- <div className="mt-2.5 flex items-center justify-between gap-2 text-[11px]">
- <span className="text-slate-500 dark:text-slate-400 truncate">
+ {/* 依序往右 6：布林 %B / K線 */}
+ <td className="border-b border-slate-100 dark:border-slate-800/80 px-2.5 py-3 text-right align-middle whitespace-nowrap">
+ <div className="font-mono text-[12px] font-bold text-indigo-600 dark:text-indigo-300 leading-tight">
+ %B {Math.round(pctBPercent)}%
+ </div>
+ <div className="text-[10px] text-slate-500 dark:text-slate-400 mt-0.5">
+ {item.klinePattern}
+ </div>
+ </td>
+
+ {/* 依序往右 7：持股 / 配置 */}
+ <td className="border-b border-slate-100 dark:border-slate-800/80 px-2.5 py-3 text-right align-middle whitespace-nowrap">
+ <div className="text-[12px] font-bold text-slate-800 dark:text-slate-200 leading-tight">
+ {formatLotsAndShares(item.shares)}
+ </div>
+ <div className="font-mono text-[10px] text-slate-500 dark:text-slate-400 mt-0.5">
+ {item.currentPct.toFixed(1)}% / {item.targetPct}%
+ </div>
+ </td>
+
+ {/* 依序往右 8：決策說明與記日誌 */}
+ <td className="border-b border-slate-100 dark:border-slate-800/80 px-3 py-3 text-left align-middle whitespace-nowrap">
+ <div className="flex items-center gap-2">
+ <span className="text-[11px] text-slate-600 dark:text-slate-300 max-w-[160px] truncate">
  {item.actionLabel}
- </span>
- <div className="flex items-center gap-1.5 shrink-0">
- <span className="font-mono font-semibold text-indigo-500 dark:text-indigo-300">
- %B {Math.round(pctBPercent)}%・{item.klinePattern}
  </span>
  <button
  type="button"
@@ -1686,21 +1770,26 @@
  e.stopPropagation();
  openLogModal(item);
  }}
- className="px-2 py-0.5 rounded-lg bg-slate-100 dark:bg-iosElevated border border-slate-200 dark:border-iosLine text-[10px] font-bold text-sky-600 dark:text-sky-300 active:scale-95"
+ className="px-2 py-1 rounded-lg bg-slate-100 dark:bg-iosElevated border border-slate-200 dark:border-iosLine text-[10px] font-bold text-sky-600 dark:text-sky-300 active:scale-95 shrink-0"
  >
  + 記日誌
  </button>
  </div>
- </div>
- </div>
+ </td>
+ </tr>
  );
  })}
 
  {analyzed.items.length === 0 && (
- <div className="rounded-2xl bg-white dark:bg-iosCard border border-slate-200 dark:border-iosLine p-8 text-center text-xs text-slate-500 dark:text-slate-400">
+ <tr>
+ <td colSpan={9} className="p-8 text-center text-xs text-slate-500 dark:text-slate-400">
  {isRefreshing ? '正在同步雲端庫存資料，請稍候...' : '尚未加入買入庫存，請點擊上方「+ 新增」加入標的'}
- </div>
+ </td>
+ </tr>
  )}
+ </tbody>
+ </table>
+ </div>
  </section>
  </>
  )}
@@ -1829,7 +1918,7 @@
  <section className="rounded-2xl bg-white dark:bg-iosCard border border-violet-500/40 p-3.5 space-y-2.5 shadow-sm">
  <div className="flex items-center justify-between gap-2">
  <div className="flex items-center gap-1.5">
- <span className="text-xs font-extrabold text-violet-500 dark:text-violet-300">ð¤ 2330 模擬倉 vs 定期定額 (DCA)</span>
+ <span className="text-xs font-extrabold text-violet-500 dark:text-violet-300">ð ¤ 2330 模擬倉 vs 定期定額 (DCA)</span>
  </div>
  <span className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-violet-500/15 text-violet-400 font-bold">
  {simComparison.count} 筆・手續費 {feeDiscount}折
@@ -2113,7 +2202,7 @@
  </div>
  </div>
  <div className="text-[10px] text-slate-300 mt-1 flex items-center justify-between">
- <span>ð¡️ 保留閒置現金 {cashReservePct}% (${Math.round(analyzed.reservedCash).toLocaleString()})</span>
+ <span>ð ¡️ 保留閒置現金 {cashReservePct}% (${Math.round(analyzed.reservedCash).toLocaleString()})</span>
  <span>每次最多動用 {maxDeployPct}%</span>
  </div>
  {cashExpanded && (
@@ -2145,7 +2234,7 @@
 
  <section className="rounded-2xl bg-white dark:bg-iosCard border border-amber-500/30 p-4 space-y-4">
  <div className="flex items-center justify-between">
- <h2 className="text-sm font-bold text-amber-500 dark:text-amber-300">ð¡️ 資金風控與防呆設定</h2>
+ <h2 className="text-sm font-bold text-amber-500 dark:text-amber-300">ð ¡️ 資金風控與防呆設定</h2>
  <span className="text-[11px] text-slate-400 font-mono">基準：閒置現金 ${Math.round(idleCash).toLocaleString()}</span>
  </div>
  <div className="grid grid-cols-3 gap-2 text-center p-2.5 rounded-xl bg-slate-50 dark:bg-slate-900/80 border border-slate-200 dark:border-iosLine">
@@ -2181,7 +2270,7 @@
  <div className="pt-3 border-t border-slate-200 dark:border-iosLine space-y-2">
  <div className="flex items-center justify-between gap-2">
  <div>
- <div className="text-xs font-bold text-rose-500 dark:text-rose-300">ð¥ 過熱降檔乘數（防追高）</div>
+ <div className="text-xs font-bold text-rose-500 dark:text-rose-300">ð ¥ 過熱降檔乘數（防追高）</div>
  <div className="text-[10.5px] text-slate-500 dark:text-slate-400 mt-0.5">
  高檔 KDJ / 布林 %B 偏熱時自動縮減建議買進金額
  </div>
@@ -2218,7 +2307,7 @@
  <div className="pt-3 border-t border-slate-200 dark:border-iosLine space-y-2">
  <div className="flex items-center justify-between gap-2">
  <div>
- <div className="text-xs font-bold text-indigo-500 dark:text-indigo-300">ð 總分階梯乘數（分批控管）</div>
+ <div className="text-xs font-bold text-indigo-500 dark:text-indigo-300">ð 總分階梯乘數（分批控管）</div>
  <div className="text-[10.5px] text-slate-500 dark:text-slate-400 mt-0.5">
  依客觀總分分四段加碼（60/70/80切點），避免單一標的打滿上限
  </div>
@@ -2258,7 +2347,7 @@
 
  <section className="rounded-2xl bg-white dark:bg-iosCard border border-indigo-500/30 p-4 space-y-3">
  <div className="flex items-center justify-between">
- <h2 className="text-sm font-bold text-indigo-500 dark:text-indigo-300">ð°️ 核心 / 衛星配置比例與評價機制</h2>
+ <h2 className="text-sm font-bold text-indigo-500 dark:text-indigo-300">ð °️ 核心 / 衛星配置比例與評價機制</h2>
  <span className="font-mono text-xs font-bold text-slate-700 dark:text-slate-200">
  核心 {coreTargetPct}% / 衛星 {100 - coreTargetPct}%
  </span>
@@ -2296,7 +2385,7 @@
 
  <section className="rounded-2xl bg-white dark:bg-iosCard border border-slate-200 dark:border-iosLine p-4 space-y-3">
  <div className="flex items-center justify-between">
- <h2 className="text-sm font-bold text-slate-900 dark:text-white">ð¦ 國發會景氣燈號（阿甘波段）</h2>
+ <h2 className="text-sm font-bold text-slate-900 dark:text-white">ð ¦ 國發會景氣燈號（阿甘波段）</h2>
  <span className={`text-[11px] px-2 py-0.5 rounded font-bold ${(BUSINESS_LIGHTS[businessLight] || BUSINESS_LIGHTS.green).badgeClass}`}>
  {(BUSINESS_LIGHTS[businessLight] || BUSINESS_LIGHTS.green).label}
  </span>
@@ -2410,7 +2499,7 @@
  <section className="rounded-2xl bg-white dark:bg-iosCard border border-slate-200 dark:border-iosLine p-4 space-y-3">
  <h2 className="text-sm font-bold text-slate-900 dark:text-white">外觀與自動同步頻率</h2>
  <div className="grid grid-cols-2 gap-2">
- <button type="button" onClick={() => setTheme('dark')} className={`min-h-[40px] rounded-xl text-xs font-bold border ${theme === 'dark' ? 'bg-blue-600 text-white border-blue-400' : 'bg-slate-100 dark:bg-slate-900 border-iosLine'}`}>ð 深色</button>
+ <button type="button" onClick={() => setTheme('dark')} className={`min-h-[40px] rounded-xl text-xs font-bold border ${theme === 'dark' ? 'bg-blue-600 text-white border-blue-400' : 'bg-slate-100 dark:bg-slate-900 border-iosLine'}`}>ð 深色</button>
  <button type="button" onClick={() => setTheme('light')} className={`min-h-[40px] rounded-xl text-xs font-bold border ${theme === 'light' ? 'bg-blue-600 text-white border-blue-400' : 'bg-slate-100 dark:bg-slate-900 border-iosLine'}`}>☀️ 白色</button>
  </div>
  <div className="grid grid-cols-4 gap-2">
@@ -2494,7 +2583,7 @@
  </div>
 
  <div className="rounded-2xl bg-white dark:bg-iosCard border border-rose-500/30 p-3.5 space-y-1.5">
- <h2 className="text-sm font-bold text-rose-500 dark:text-rose-300">ð¥ 過熱降檔乘數（防追高）</h2>
+ <h2 className="text-sm font-bold text-rose-500 dark:text-rose-300">ð ¥ 過熱降檔乘數（防追高）</h2>
  <div className="text-[11px] text-slate-600 dark:text-slate-300 space-y-1 leading-relaxed font-mono">
  <div>• <strong>正常區間 (×1.0)：</strong>K&lt;70 且 J&lt;85 且 %B&lt;70%，按原紀律買進。</div>
  <div>• <strong>微幅偏熱 (×0.75)：</strong>K≥70 或 J≥85 或 %B≥70%，建議買進金額打 75 折。</div>
@@ -2504,7 +2593,7 @@
  </div>
 
  <div className="rounded-2xl bg-white dark:bg-iosCard border border-indigo-500/30 p-3.5 space-y-1.5">
- <h2 className="text-sm font-bold text-indigo-500 dark:text-indigo-300">ð 總分階梯乘數（60/70/80 分切點）</h2>
+ <h2 className="text-sm font-bold text-indigo-500 dark:text-indigo-300">ð 總分階梯乘數（60/70/80 分切點）</h2>
  <div className="text-[11px] text-slate-600 dark:text-slate-300 space-y-1 leading-relaxed font-mono">
  <div>• <strong>試單區間 (&lt;60 分 / ×0.25)：</strong>剛達門檻或分數偏弱，僅投入 25% 額度。</div>
  <div>• <strong>標準分批 (60~69 分 / ×0.50)：</strong>分數中性偏多，投入一半額度保留子彈。</div>
@@ -2603,14 +2692,14 @@
 
  {overheatDownscaleEnabled && editingItem.overheatMultiplier < 1 && (
  <div className={`p-2 rounded-xl border text-[10.5px] font-semibold flex items-center justify-between ${editingItem.overheatInfo.badgeClass}`}>
- <span>ð¥ 過熱降檔乘數啟動：{editingItem.overheatInfo.label}</span>
+ <span>ð ¥ 過熱降檔乘數啟動：{editingItem.overheatInfo.label}</span>
  <span className="font-mono font-extrabold">買進金額 ×{editingItem.overheatMultiplier}</span>
  </div>
  )}
 
  {scoreTierEnabled && editingItem.actionType === 'buy' && editingItem.scoreTierMultiplier < 1 && (
  <div className={`p-2 rounded-xl border text-[10.5px] font-semibold flex items-center justify-between ${editingItem.scoreTierInfo.badgeClass}`}>
- <span>ð 總分階梯乘數啟動：{editingItem.scoreTierInfo.label}</span>
+ <span>ð 總分階梯乘數啟動：{editingItem.scoreTierInfo.label}</span>
  <span className="font-mono font-extrabold">買進金額 ×{editingItem.scoreTierMultiplier}</span>
  </div>
  )}
