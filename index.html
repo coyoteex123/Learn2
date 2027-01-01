@@ -7,7 +7,7 @@
  <meta name="apple-mobile-web-app-capable" content="yes" />
  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
  <meta name="apple-mobile-web-app-title" content="台股量化決策" />
- <title>台股與ETF量化庫存決策 App v5.22</title>
+ <title>台股與ETF量化庫存決策 App v5.23</title>
  <script src="https://cdn.tailwindcss.com"></script>
  <script crossorigin src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
  <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
@@ -168,6 +168,15 @@
  background-color: #162033 !important;
  }
  
+
+ .no-scrollbar::-webkit-scrollbar {
+ display: none;
+ }
+ .no-scrollbar {
+ -ms-overflow-style: none;
+ scrollbar-width: none;
+ -webkit-overflow-scrolling: touch;
+ }
 </style>
 </head>
 <body>
@@ -177,7 +186,7 @@
  const { useState, useEffect, useMemo, useRef, useCallback } = React;
 
  const STORAGE_KEY = 'tw_quant_iphone_pwa_v2';
- const APP_VERSION = 'v5.22';
+ const APP_VERSION = 'v5.23';
  const DEFAULT_GAS_URL = 'https://script.google.com/macros/s/AKfycbyX61H_eb-_R3HIbTNktHpTNm9-uN4_K3IsQhty3XfDXXkKiHhBYObkx2ztTKkVwuiwgA/exec';
 
  const BUSINESS_LIGHTS = {
@@ -682,6 +691,9 @@
 
  const [editingId, setEditingId] = useState(null);
  const [positionEditId, setPositionEditId] = useState(null);
+ const [detailTab, setDetailTab] = useState('overview');
+ const [instPeriod, setInstPeriod] = useState('day');
+ const [divViewMode, setDivViewMode] = useState('single');
  const [showAddModal, setShowAddModal] = useState(false);
  const [toast, setToast] = useState(null);
  const [copiedOrders, setCopiedOrders] = useState(false);
@@ -697,6 +709,9 @@
  useEffect(() => {
  holdingsRef.current = holdings;
  }, [holdings]);
+ useEffect(() => {
+ if (editingId) setDetailTab('overview');
+ }, [editingId]);
  useEffect(() => {
  activeAccountIdRef.current = activeAccountId;
  }, [activeAccountId]);
@@ -2925,22 +2940,7 @@
  <h3 className="text-sm font-extrabold text-slate-900 dark:text-white truncate">{editingItem.ticker} {editingItem.name}</h3>
  <p className="text-[10px] text-slate-500 dark:text-slate-400 truncate">{editingItem.newsTitle || '客觀數據由雲端自動抓取'}</p>
  </div>
- <button type="button" onClick={() => setEditingId(null)} className="shrink-0 w-9 h-9 rounded-xl bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-200 font-bold text-sm flex items-center justify-center active:scale-95">✕</button>
- </div>
-
- <div className="p-3 overflow-y-auto space-y-2.5 text-[11px]">
- <div className="flex gap-2">
- {((editingItem.actionType === 'buy' && editingItem.buyShares > 0) || (editingItem.actionType === 'trim' && editingItem.trimShares > 0)) && (
- <button
- type="button"
- onClick={() => handleSimulateExecute(editingItem)}
- className={`flex-1 min-h-[38px] rounded-xl text-xs font-extrabold text-white shadow-sm ${editingItem.actionType === 'buy' ? 'bg-emerald-600' : 'bg-rose-600'}`}
- >
- {editingItem.actionType === 'buy'
- ? `執行買進 ${formatLotsAndShares(editingItem.buyShares)}`
- : `執行減碼 ${formatLotsAndShares(editingItem.trimShares)}`}
- </button>
- )}
+ <div className="flex items-center gap-1.5 shrink-0">
  <button
  type="button"
  onClick={() => {
@@ -2948,22 +2948,294 @@
  setEditingId(null);
  setPositionEditId(targetId);
  }}
- className="min-h-[38px] px-3 rounded-xl bg-indigo-500/20 border border-indigo-400/35 text-xs font-bold text-indigo-400 dark:text-indigo-300 shrink-0"
+ className="h-9 px-3 rounded-xl bg-indigo-500/20 border border-indigo-400/35 text-xs font-bold text-indigo-400 dark:text-indigo-300 active:scale-95"
  >
  編輯
  </button>
+ <button type="button" onClick={() => setEditingId(null)} className="w-9 h-9 rounded-xl bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-200 font-bold text-sm flex items-center justify-center active:scale-95">✕</button>
+ </div>
+ </div>
+
+ <div className="p-3 overflow-y-auto space-y-2.5 text-[11px]">
+ <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5 -mx-1 px-1">
+ {[
+ { id: 'overview', label: '總覽' },
+ { id: 'institutional', label: '法人買賣' },
+ { id: 'dividend', label: '股利' },
+ { id: 'chips', label: '籌碼面' },
+ { id: 'fundamental', label: '財報 / 估值' }
+ ].map((t) => (
+ <button
+ key={t.id}
+ type="button"
+ onClick={() => setDetailTab(t.id)}
+ className={`shrink-0 whitespace-nowrap min-h-[34px] px-3.5 rounded-xl text-xs font-bold border transition active:scale-95 ${
+ detailTab === t.id
+ ? 'bg-blue-600 text-white border-blue-400 shadow-sm'
+ : 'bg-slate-100 dark:bg-slate-900/80 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-iosLine'
+ }`}
+ >
+ {t.label}
+ </button>
+ ))}
+ </div>
+
+ {detailTab === 'institutional' && (
+ <div className="space-y-2.5 pt-1">
+ <div className="flex items-center justify-between gap-2">
+ <span className="text-xs font-extrabold text-slate-800 dark:text-white">法人逐日買賣超</span>
+ <div className="grid grid-cols-4 gap-1 p-0.5 rounded-lg bg-slate-100 dark:bg-slate-900 border border-slate-200 dark:border-iosLine text-[10.5px]">
+ {[
+ { id: 'day', label: '日' },
+ { id: 'week', label: '週' },
+ { id: 'month', label: '月' },
+ { id: 'quarter', label: '季' }
+ ].map((p) => (
+ <button
+ key={p.id}
+ type="button"
+ onClick={() => setInstPeriod(p.id)}
+ className={`px-2.5 py-1 rounded-md font-bold transition ${
+ instPeriod === p.id
+ ? 'bg-sky-500/20 text-sky-400'
+ : 'text-slate-500 dark:text-slate-400'
+ }`}
+ >
+ {p.label}
+ </button>
+ ))}
+ </div>
+ </div>
+ {(() => {
+ const rows = Array.isArray(editingItem.institutionalTrades?.[instPeriod])
+ ? editingItem.institutionalTrades[instPeriod]
+ : Array.isArray(editingItem.institutionalTrades)
+ ? editingItem.institutionalTrades
+ : [];
+ if (rows.length === 0) {
+ return (
+ <div className="rounded-xl bg-slate-50 dark:bg-slate-900/70 border border-slate-200 dark:border-iosLine overflow-hidden">
+ <div className="grid grid-cols-4 gap-1 px-2.5 py-2 bg-slate-100 dark:bg-slate-800/80 text-[10px] font-bold text-slate-500 dark:text-slate-300 border-b border-slate-200 dark:border-iosLine">
+ <div>日期</div>
+ <div className="text-right">外資(張)</div>
+ <div className="text-right">投信(張)</div>
+ <div className="text-right">自營商(張)</div>
+ </div>
+ <div className="p-5 text-center space-y-1.5">
+ <div className="text-xs font-bold text-slate-500 dark:text-slate-300">尚無法人買賣超資料</div>
+ <div className="text-[10px] text-slate-400 leading-relaxed">
+ 待 GAS 後端回傳 <span className="font-mono text-sky-400">institutionalTrades</span> 欄位後，將自動顯示 {editingItem.ticker} 的外資、投信、自營商逐{instPeriod === 'day' ? '日' : instPeriod === 'week' ? '週' : instPeriod === 'month' ? '月' : '季'}買賣超。
+ </div>
+ </div>
+ </div>
+ );
+ }
+ return (
+ <div className="rounded-xl bg-slate-50 dark:bg-slate-900/70 border border-slate-200 dark:border-iosLine overflow-hidden">
+ <div className="overflow-x-auto no-scrollbar">
+ <table className="w-full text-[10.5px] font-mono border-collapse min-w-[300px]">
+ <thead>
+ <tr className="bg-slate-100 dark:bg-slate-800/80 text-slate-500 dark:text-slate-300 border-b border-slate-200 dark:border-iosLine">
+ <th className="text-left px-2.5 py-2 font-sans font-bold">日期</th>
+ <th className="text-right px-2 py-2 font-sans font-bold">外資(張)</th>
+ <th className="text-right px-2 py-2 font-sans font-bold">投信(張)</th>
+ <th className="text-right px-2.5 py-2 font-sans font-bold">自營商(張)</th>
+ </tr>
+ </thead>
+ <tbody className="divide-y divide-slate-200/70 dark:divide-iosLine">
+ {rows.map((r, idx) => (
+ <tr key={idx}>
+ <td className="px-2.5 py-2 text-slate-600 dark:text-slate-300">{r.date}</td>
+ <td className={`px-2 py-2 text-right font-bold ${Number(r.foreign) > 0 ? 'text-rose-400' : Number(r.foreign) < 0 ? 'text-emerald-400' : 'text-slate-400'}`}>{Number(r.foreign).toLocaleString()}</td>
+ <td className={`px-2 py-2 text-right font-bold ${Number(r.trust) > 0 ? 'text-rose-400' : Number(r.trust) < 0 ? 'text-emerald-400' : 'text-slate-400'}`}>{Number(r.trust).toLocaleString()}</td>
+ <td className={`px-2.5 py-2 text-right font-bold ${Number(r.dealer) > 0 ? 'text-rose-400' : Number(r.dealer) < 0 ? 'text-emerald-400' : 'text-slate-400'}`}>{Number(r.dealer).toLocaleString()}</td>
+ </tr>
+ ))}
+ </tbody>
+ </table>
+ </div>
+ </div>
+ );
+ })()}
+ </div>
+ )}
+
+ {detailTab === 'dividend' && (
+ <div className="space-y-2.5 pt-1">
+ {(() => {
+ const divSummary = editingItem.dividendSummary || {};
+ const divRows = Array.isArray(editingItem.dividendHistory) ? editingItem.dividendHistory : [];
+ const latestYield = editingItem.type === 'etf' && editingItem.metricVal > 0
+ ? `${editingItem.metricVal.toFixed(2)}%`
+ : divSummary.latestYield ? `${Number(divSummary.latestYield).toFixed(2)}%` : '--';
+ const avgYield5y = divSummary.avgYield5y ? `${Number(divSummary.avgYield5y).toFixed(2)}%` : '--';
+ const streakYears = divSummary.streakYears ? `${divSummary.streakYears}年` : '--';
+ const maxDiv = divRows.length > 0 ? Math.max(...divRows.map((d) => Number(divViewMode === 'annual' ? (d.annualTotal || d.cash) : d.cash) || 0), 0.1) : 1;
+
+ return (
+ <>
+ <div className="grid grid-cols-3 gap-1.5 text-center">
+ <div className="p-2 rounded-xl bg-slate-50 dark:bg-slate-900/80 border border-slate-200 dark:border-iosLine">
+ <div className="text-[10px] text-slate-500 dark:text-slate-400">連續配息</div>
+ <div className="font-mono font-extrabold text-sm text-slate-900 dark:text-white mt-0.5">{streakYears}</div>
+ </div>
+ <div className="p-2 rounded-xl bg-slate-50 dark:bg-slate-900/80 border border-slate-200 dark:border-iosLine">
+ <div className="text-[10px] text-slate-500 dark:text-slate-400">平均殖利率(5年)</div>
+ <div className="font-mono font-extrabold text-sm text-sky-400 mt-0.5">{avgYield5y}</div>
+ </div>
+ <div className="p-2 rounded-xl bg-slate-50 dark:bg-slate-900/80 border border-slate-200 dark:border-iosLine">
+ <div className="text-[10px] text-slate-500 dark:text-slate-400">最新殖利率</div>
+ <div className="font-mono font-extrabold text-sm text-emerald-400 mt-0.5">{latestYield}</div>
+ </div>
+ </div>
+
+ <div className="flex items-center justify-between gap-2">
+ <div className="flex items-center gap-1.5">
+ <span className="text-xs font-extrabold text-slate-800 dark:text-white">歷史配息</span>
+ {divSummary.frequency && (
+ <span className="text-[10px] px-1.5 py-0.5 rounded bg-sky-500/15 text-sky-400 font-bold">{divSummary.frequency}</span>
+ )}
+ </div>
+ <div className="grid grid-cols-2 gap-1 p-0.5 rounded-lg bg-slate-100 dark:bg-slate-900 border border-slate-200 dark:border-iosLine text-[10px]">
  <button
  type="button"
- onClick={() => {
- const target = editingItem;
- setEditingId(null);
- openLogModal(target);
- }}
- className="min-h-[38px] px-3 rounded-xl bg-sky-500/15 border border-sky-400/30 text-xs font-bold text-sky-500 dark:text-sky-300 shrink-0"
+ onClick={() => setDivViewMode('single')}
+ className={`px-2 py-0.5 rounded-md font-bold ${divViewMode === 'single' ? 'bg-sky-500/20 text-sky-400' : 'text-slate-500'}`}
  >
- + 記日誌
+ 單次配息
+ </button>
+ <button
+ type="button"
+ onClick={() => setDivViewMode('annual')}
+ className={`px-2 py-0.5 rounded-md font-bold ${divViewMode === 'annual' ? 'bg-sky-500/20 text-sky-400' : 'text-slate-500'}`}
+ >
+ 年度累計
  </button>
  </div>
+ </div>
+
+ {divRows.length === 0 ? (
+ <div className="p-4 rounded-xl bg-slate-50 dark:bg-slate-900/70 border border-slate-200 dark:border-iosLine text-center space-y-1.5">
+ <div className="text-xs font-bold text-slate-600 dark:text-slate-300">
+ {Number(editingItem.estEpsOrDiv) > 0 && editingItem.type === 'etf'
+ ? `目前年配息：${Number(editingItem.estEpsOrDiv).toFixed(2)} 元（殖利率 ${editingItem.metricVal.toFixed(2)}%）`
+ : '尚無歷史配息明細'}
+ </div>
+ <div className="text-[10px] text-slate-400 leading-relaxed">
+ 待 GAS 後端回傳 <span className="font-mono text-sky-400">dividendHistory</span> 與 <span className="font-mono text-sky-400">dividendSummary</span> 後，這裡會自動繪製現金股利長條圖與除息／領息日表格。
+ </div>
+ </div>
+ ) : (
+ <>
+ <div className="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-900/70 border border-slate-200 dark:border-iosLine">
+ <div className="flex items-end gap-1.5 h-24 pt-2 px-1 overflow-x-auto no-scrollbar">
+ {divRows.slice().reverse().slice(-12).map((d, i) => {
+ const val = Number(divViewMode === 'annual' ? (d.annualTotal || d.cash) : d.cash) || 0;
+ const hPct = Math.max(6, Math.round((val / maxDiv) * 100));
+ return (
+ <div key={i} className="flex flex-col items-center gap-1 min-w-[22px] flex-1">
+ <span className="font-mono text-[8.5px] text-slate-400">{val.toFixed(2)}</span>
+ <div className="w-3.5 rounded-t bg-blue-500/85" style={{ height: `${hPct}%` }} />
+ <span className="font-mono text-[8px] text-slate-500 whitespace-nowrap">{String(d.date || '').slice(2, 7)}</span>
+ </div>
+ );
+ })}
+ </div>
+ </div>
+ <div className="rounded-xl bg-slate-50 dark:bg-slate-900/70 border border-slate-200 dark:border-iosLine overflow-hidden">
+ <table className="w-full text-[10px] font-mono border-collapse">
+ <thead>
+ <tr className="bg-slate-100 dark:bg-slate-800/80 text-slate-500 dark:text-slate-300 border-b border-slate-200 dark:border-iosLine font-sans">
+ <th className="text-left px-2 py-1.5 font-bold">年月</th>
+ <th className="text-right px-2 py-1.5 font-bold">現金(元)</th>
+ <th className="text-center px-1.5 py-1.5 font-bold">除息日</th>
+ <th className="text-center px-1.5 py-1.5 font-bold">領息日</th>
+ <th className="text-right px-2 py-1.5 font-bold">年累計</th>
+ </tr>
+ </thead>
+ <tbody className="divide-y divide-slate-200/70 dark:divide-iosLine">
+ {divRows.map((d, idx) => (
+ <tr key={idx}>
+ <td className="px-2 py-1.5 text-slate-600 dark:text-slate-300">{d.date}</td>
+ <td className="px-2 py-1.5 text-right font-bold text-slate-900 dark:text-white">{Number(d.cash).toFixed(2)}</td>
+ <td className="px-1.5 py-1.5 text-center text-slate-500">{d.exDate || '--'}</td>
+ <td className="px-1.5 py-1.5 text-center text-slate-500">{d.payDate || '--'}</td>
+ <td className="px-2 py-1.5 text-right font-bold text-sky-400">{d.annualTotal ? Number(d.annualTotal).toFixed(2) : '--'}</td>
+ </tr>
+ ))}
+ </tbody>
+ </table>
+ </div>
+ </>
+ )}
+ </>
+ );
+ })()}
+ </div>
+ )}
+
+ {detailTab === 'chips' && (
+ <div className="space-y-2.5 pt-1">
+ <div className="grid grid-cols-2 gap-2 text-[10.5px]">
+ {[
+ { label: '外資持股比例', value: editingItem.chipData?.foreignHoldPct != null ? `${editingItem.chipData.foreignHoldPct}%` : '--', sub: '籌碼集中度' },
+ { label: '近5日融資增減', value: editingItem.chipData?.marginDiff5d != null ? `${editingItem.chipData.marginDiff5d > 0 ? '+' : ''}${editingItem.chipData.marginDiff5d} 張` : '--', sub: '散戶槓桿動向' },
+ { label: '近5日融券增減', value: editingItem.chipData?.shortDiff5d != null ? `${editingItem.chipData.shortDiff5d > 0 ? '+' : ''}${editingItem.chipData.shortDiff5d} 張` : '--', sub: '券資比參考' },
+ { label: '大戶持股(400張+)', value: editingItem.chipData?.bigHolderPct != null ? `${editingItem.chipData.bigHolderPct}%` : '--', sub: '週集保變化' },
+ { label: '借券賣出餘額', value: editingItem.chipData?.sblBalance != null ? `${Number(editingItem.chipData.sblBalance).toLocaleString()} 張` : '--', sub: '外資避險力道' },
+ { label: '當沖比率', value: editingItem.chipData?.dayTradePct != null ? `${editingItem.chipData.dayTradePct}%` : '--', sub: '短線過熱指標' }
+ ].map((c, idx) => (
+ <div key={idx} className="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-900/80 border border-slate-200 dark:border-iosLine">
+ <div className="text-[10px] text-slate-500 dark:text-slate-400">{c.label}</div>
+ <div className="font-mono font-extrabold text-sm text-slate-900 dark:text-white mt-0.5">{c.value}</div>
+ <div className="text-[9.5px] text-slate-400 mt-0.5">{c.sub}</div>
+ </div>
+ ))}
+ </div>
+ {!editingItem.chipData && (
+ <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-900/70 border border-slate-200 dark:border-iosLine text-[10px] text-slate-400 leading-relaxed text-center">
+ 待 GAS 後端回傳 <span className="font-mono text-sky-400">chipData</span> 物件後，將自動更新融資融券、外資持股與大戶集保等籌碼面資料。
+ </div>
+ )}
+ </div>
+ )}
+
+ {detailTab === 'fundamental' && (
+ <div className="space-y-2 pt-1 text-[10.5px]">
+ <div className="grid grid-cols-2 gap-2">
+ <div className="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-900/80 border border-slate-200 dark:border-iosLine">
+ <div className="text-[10px] text-slate-500 dark:text-slate-400">{editingItem.type === 'stock' ? '目前 / 預估 EPS' : '年配息 / 殖利率'}</div>
+ <div className="font-mono font-extrabold text-sm text-emerald-400 mt-0.5">
+ {editingItem.type === 'stock'
+ ? `${Number(editingItem.currentEps) > 0 ? Number(editingItem.currentEps).toFixed(1) : '--'} / ${Number(editingItem.estEpsOrDiv) > 0 ? Number(editingItem.estEpsOrDiv).toFixed(1) : '--'}`
+ : (Number(editingItem.estEpsOrDiv) > 0 ? `${Number(editingItem.estEpsOrDiv).toFixed(2)} / ${editingItem.metricVal.toFixed(2)}%` : '無配息')}
+ </div>
+ </div>
+ <div className="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-900/80 border border-slate-200 dark:border-iosLine">
+ <div className="text-[10px] text-slate-500 dark:text-slate-400">合理價試算</div>
+ <div className="font-mono font-extrabold text-sm text-orange-400 mt-0.5">
+ {editingItem.fairPrice > 0 ? `$${Math.round(editingItem.fairPrice).toLocaleString()}` : '--'}
+ </div>
+ </div>
+ <div className="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-900/80 border border-slate-200 dark:border-iosLine">
+ <div className="text-[10px] text-slate-500 dark:text-slate-400">自由現金流 FCF</div>
+ <div className="font-mono font-extrabold text-sm text-sky-400 mt-0.5">{editingItem.fcfScore} / 5</div>
+ </div>
+ <div className="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-900/80 border border-slate-200 dark:border-iosLine">
+ <div className="text-[10px] text-slate-500 dark:text-slate-400">營收年增率 YoY</div>
+ <div className={`font-mono font-extrabold text-sm mt-0.5 ${Number(editingItem.yoyGrowth) >= 0 ? 'text-rose-400' : 'text-emerald-400'}`}>
+ {Number(editingItem.yoyGrowth) >= 0 ? `+${Number(editingItem.yoyGrowth).toFixed(1)}%` : `${Number(editingItem.yoyGrowth).toFixed(1)}%`}
+ </div>
+ </div>
+ </div>
+ <div className="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-900/70 border border-slate-200 dark:border-iosLine text-[10px] text-slate-400 leading-relaxed">
+ 完整基本面評分與文字解讀請切換回「總覽」分頁查看。
+ </div>
+ </div>
+ )}
+
+ {detailTab === 'overview' && (
+ <>
 
  {overheatDownscaleEnabled && editingItem.overheatMultiplier < 1 && (
  <div className={`p-2 rounded-xl border text-[10.5px] font-semibold flex items-center justify-between ${editingItem.overheatInfo.badgeClass}`}>
@@ -3319,6 +3591,9 @@
  </div>
 
  </div>
+
+ </>
+ )}
 
  <button
  type="button"
