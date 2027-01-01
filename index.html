@@ -7,7 +7,7 @@
  <meta name="apple-mobile-web-app-capable" content="yes" />
  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
  <meta name="apple-mobile-web-app-title" content="台股量化決策" />
- <title>台股與ETF量化庫存決策 App v5.23</title>
+ <title>台股與ETF量化庫存決策 App v5.24</title>
  <script src="https://cdn.tailwindcss.com"></script>
  <script crossorigin src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
  <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
@@ -186,7 +186,7 @@
  const { useState, useEffect, useMemo, useRef, useCallback } = React;
 
  const STORAGE_KEY = 'tw_quant_iphone_pwa_v2';
- const APP_VERSION = 'v5.23';
+ const APP_VERSION = 'v5.24';
  const DEFAULT_GAS_URL = 'https://script.google.com/macros/s/AKfycbyX61H_eb-_R3HIbTNktHpTNm9-uN4_K3IsQhty3XfDXXkKiHhBYObkx2ztTKkVwuiwgA/exec';
 
  const BUSINESS_LIGHTS = {
@@ -333,7 +333,11 @@
  srStatus: String(h.srStatus || '區間震盪'),
  srScore: typeof h.srScore === 'number' && !Number.isNaN(h.srScore) ? h.srScore : 0,
  newsScore: typeof h.newsScore === 'number' && !Number.isNaN(h.newsScore) ? h.newsScore : 0,
- newsTitle: String(h.newsTitle || '')
+ newsTitle: String(h.newsTitle || ''),
+ institutionalTrades: h.institutionalTrades && typeof h.institutionalTrades === 'object' ? h.institutionalTrades : null,
+ dividendSummary: h.dividendSummary && typeof h.dividendSummary === 'object' ? h.dividendSummary : null,
+ dividendHistory: Array.isArray(h.dividendHistory) ? h.dividendHistory : [],
+ chipData: h.chipData && typeof h.chipData === 'object' ? h.chipData : null
  };
  });
  }
@@ -902,6 +906,10 @@
  srScore: typeof row.srScore === 'number' ? row.srScore : (existing?.srScore ?? 0),
  newsScore: typeof row.newsScore === 'number' ? row.newsScore : (existing?.newsScore ?? 0),
  newsTitle: row.newsTitle || existing?.newsTitle || '',
+ institutionalTrades: row.institutionalTrades || existing?.institutionalTrades || null,
+ dividendSummary: row.dividendSummary || existing?.dividendSummary || null,
+ dividendHistory: Array.isArray(row.dividendHistory) && row.dividendHistory.length > 0 ? row.dividendHistory : (existing?.dividendHistory || []),
+ chipData: row.chipData || existing?.chipData || null,
  shares: typeof row.shares === 'number' ? row.shares : (existing?.shares ?? 0),
  targetPct: typeof row.targetPct === 'number' ? row.targetPct : (existing?.targetPct ?? 10)
  };
