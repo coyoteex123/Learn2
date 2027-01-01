@@ -7,7 +7,7 @@
  <meta name="apple-mobile-web-app-capable" content="yes" />
  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
  <meta name="apple-mobile-web-app-title" content="台股量化決策" />
- <title>台股與ETF量化庫存決策 App v5.24</title>
+ <title>台股與ETF量化庫存決策 App v5.25</title>
  <script src="https://cdn.tailwindcss.com"></script>
  <script crossorigin src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
  <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
@@ -186,7 +186,7 @@
  const { useState, useEffect, useMemo, useRef, useCallback } = React;
 
  const STORAGE_KEY = 'tw_quant_iphone_pwa_v2';
- const APP_VERSION = 'v5.24';
+ const APP_VERSION = 'v5.25';
  const DEFAULT_GAS_URL = 'https://script.google.com/macros/s/AKfycbyX61H_eb-_R3HIbTNktHpTNm9-uN4_K3IsQhty3XfDXXkKiHhBYObkx2ztTKkVwuiwgA/exec';
 
  const BUSINESS_LIGHTS = {
@@ -494,6 +494,32 @@
  }
  }
 
+ function normalizeLogDateStr(raw) {
+ const s = String(raw || '').trim().replace(/\//g, '-');
+ const m = s.match(/(\d{4})-(\d{1,2})-(\d{1,2})/);
+ if (!m) return '';
+ return `${m[1]}-${m[2].padStart(2, '0')}-${m[3].padStart(2, '0')}`;
+ }
+
+ function getLastTwTradingDateStr(now = new Date()) {
+ const utcMs = now.getTime() + now.getTimezoneOffset() * 60000;
+ const twDate = new Date(utcMs + 8 * 3600000);
+ const d = new Date(twDate.getTime());
+ const day = d.getDay();
+ const mins = d.getHours() * 60 + d.getMinutes();
+ if (day === 0) {
+ d.setDate(d.getDate() - 2);
+ } else if (day === 6) {
+ d.setDate(d.getDate() - 1);
+ } else if (mins < 9 * 60) {
+ d.setDate(d.getDate() - (day === 1 ? 3 : 1));
+ }
+ const y = d.getFullYear();
+ const mo = String(d.getMonth() + 1).padStart(2, '0');
+ const da = String(d.getDate()).padStart(2, '0');
+ return `${y}-${mo}-${da}`;
+ }
+
  function isTwMarketOpen(now = new Date()) {
  const utcMs = now.getTime() + now.getTimezoneOffset() * 60000;
  const twDate = new Date(utcMs + 8 * 3600000);
@@ -654,6 +680,9 @@
  const [logActualPrice, setLogActualPrice] = useState('');
  const [logActualShares, setLogActualShares] = useState('');
  const [logNote, setLogNote] = useState('');
+ const [logActionType, setLogActionType] = useState('buy');
+ const [logSyncInventory, setLogSyncInventory] = useState(true);
+ const [showExecutedOrders, setShowExecutedOrders] = useState(false);
 
  const [gasVersion, setGasVersion] = useState(() => initAcc.gasVersion || '未知');
  const [marketInfo, setMarketInfo] = useState(() =>
@@ -1404,18 +1433,25 @@
  };
  }, [enrichedLogs, holdings, feeDiscount]);
 
- const openLogModal = useCallback((item = null) => {
- setLogDate(new Date().toISOString().slice(0, 10));
+ const openLogModal = useCallback((item = null, forcedType = null) => {
+ setLogDate(getLastTwTradingDateStr());
+ setLogSyncInventory(true);
  if (item) {
+ const isSellItem = forcedType
+ ? forcedType === 'sell'
+ : (item.actionType === 'trim' || String(item.actionLabel || '').includes('減碼') || String(item.actionLabel || '').includes('停利'));
+ const recSh = isSellItem ? (item.trimShares > 0 ? item.trimShares : 0) : (item.buyShares > 0 ? item.buyShares : 0);
+ setLogActionType(isSellItem ? 'sell' : 'buy');
  setLogCode(item.ticker || item.code || '');
  setLogName(item.name || '');
  setLogScore(typeof item.score === 'number' ? String(Math.round(item.score)) : '');
  setLogRecPrice(item.price ? String(item.price) : '');
- setLogRecShares(item.buyShares > 0 ? String(item.buyShares) : '0');
+ setLogRecShares(recSh > 0 ? String(recSh) : '0');
  setLogActualPrice(item.price ? String(item.price) : '');
- setLogActualShares(item.buyShares > 0 ? String(item.buyShares) : '');
+ setLogActualShares(recSh > 0 ? String(recSh) : '');
  setLogNote(item.actionLabel || '');
  } else {
+ setLogActionType(forcedType === 'sell' ? 'sell' : 'buy');
  setLogCode('');
  setLogName('');
  setLogScore('');
@@ -1431,31 +1467,71 @@
  const handleSubmitLog = async () => {
  const code = normalizeTicker(logCode);
  if (!code) return showToast('請輸入股票代號');
+ const isSell = logActionType === 'sell';
+ const actualPriceNum = Number(logActualPrice) || 0;
+ const actualSharesNum = Math.max(0, Math.floor(Number(logActualShares) || 0));
+ const rawNote = logNote.trim();
+ const finalNote = isSell && !rawNote.includes('賣出') && !rawNote.includes('減碼')
+ ? (rawNote ? `減碼賣出・${rawNote}` : '減碼賣出')
+ : rawNote;
+
  const payload = {
  action: 'logTrade',
  accountId: activeAccountId,
- date: logDate || new Date().toISOString().slice(0, 10),
+ date: logDate || getLastTwTradingDateStr(),
  code,
  name: logName.trim() || `台股 ${code}`,
  score: Number(logScore) || 0,
  recPrice: Number(logRecPrice) || 0,
  recShares: Number(logRecShares) || 0,
- actualPrice: Number(logActualPrice) || 0,
- actualShares: Number(logActualShares) || 0,
- note: logNote.trim()
+ actualPrice: actualPriceNum,
+ actualShares: actualSharesNum,
+ actionType: isSell ? 'sell' : 'buy',
+ note: finalNote
+ };
+
+ const applyInventorySync = () => {
+ if (!logSyncInventory || actualPriceNum <= 0 || actualSharesNum <= 0) return '';
+ const gross = actualPriceNum * actualSharesNum;
+ const fee = gross > 0 ? Math.max(1, Math.floor(gross * 0.001425 * feeDiscount)) : 0;
+ const tax = isSell && gross > 0 ? Math.floor(gross * 0.003) : 0;
+ const cashDelta = isSell ? Math.round(gross - fee - tax) : -Math.round(gross + fee);
+ const sharesDelta = isSell ? -actualSharesNum : actualSharesNum;
+
+ setHoldings((prev) => {
+ const exists = prev.some((h) => normalizeTicker(h.ticker) === code);
+ if (!exists) return prev;
+ const next = prev.map((h) =>
+ normalizeTicker(h.ticker) === code
+ ? { ...h, shares: Math.max(0, (Number(h.shares) || 0) + sharesDelta) }
+ : h
+ );
+ saveHoldingsToGas(sheetSourceUrl, next, activeAccountId);
+ return next;
+ });
+ setIdleCash((c) => Math.max(0, c + cashDelta));
+ return `｜股數${sharesDelta > 0 ? '+' : ''}${sharesDelta}、現金${cashDelta >= 0 ? '+' : ''}${cashDelta.toLocaleString()}`;
  };
 
  setIsSubmittingLog(true);
  try {
  const res = await postToGas(sheetSourceUrl, payload);
  if (res && res.ok) {
+ const syncMsg = applyInventorySync();
+ const localInstantEntry = {
+ id: res.id || `synced-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+ ...payload,
+ isLocalOnly: false
+ };
+ setTradeLogs((prev) => [localInstantEntry, ...prev]);
  setShowLogModal(false);
- showToast('✅ 交易日誌已寫入 Google 試算表');
+ showToast(`✅ 交易日誌已寫入${syncMsg}`);
  triggerPriceTick(false);
  } else {
  throw new Error(res?.error || '後端未支援 logTrade');
  }
  } catch (e) {
+ const syncMsg = applyInventorySync();
  const localEntry = {
  id: `local-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
  ...payload,
@@ -1463,7 +1539,7 @@
  };
  setTradeLogs((prev) => [localEntry, ...prev]);
  setShowLogModal(false);
- showToast(`已先暫存本地日誌（雲端回應：${e.message}）`);
+ showToast(`已暫存本地日誌${syncMsg}（雲端：${e.message}）`);
  } finally {
  setIsSubmittingLog(false);
  }
@@ -1608,8 +1684,30 @@
  setTimeout(() => setCopiedOrders(false), 2000);
  };
 
- const buyList = useMemo(() => analyzed.items.filter((i) => i.actionType === 'buy' && i.buyShares > 0), [analyzed.items]);
- const trimList = useMemo(() => analyzed.items.filter((i) => i.actionType === 'trim' && i.trimShares > 0), [analyzed.items]);
+ const lastTradingDateStr = useMemo(() => getLastTwTradingDateStr(), [lastUpdatedTime, marketOpen]);
+ const executedOrderKeys = useMemo(() => {
+ const keys = new Set();
+ tradeLogs.forEach((l) => {
+ if (!l) return;
+ const logDateNorm = normalizeLogDateStr(l.date);
+ if (!logDateNorm || logDateNorm < lastTradingDateStr) return;
+ const c = normalizeTicker(l.code || l.ticker);
+ if (!c) return;
+ const isSellLog = String(l.actionType || '').toLowerCase() === 'sell'
+ || String(l.note || '').includes('賣出')
+ || String(l.note || '').includes('減碼');
+ keys.add(`${c}:${isSellLog ? 'sell' : 'buy'}`);
+ });
+ return keys;
+ }, [tradeLogs, lastTradingDateStr]);
+
+ const allBuyList = useMemo(() => analyzed.items.filter((i) => i.actionType === 'buy' && i.buyShares > 0), [analyzed.items]);
+ const allTrimList = useMemo(() => analyzed.items.filter((i) => i.actionType === 'trim' && i.trimShares > 0), [analyzed.items]);
+ const buyList = useMemo(() => allBuyList.filter((i) => !executedOrderKeys.has(`${normalizeTicker(i.ticker)}:buy`)), [allBuyList, executedOrderKeys]);
+ const executedBuyList = useMemo(() => allBuyList.filter((i) => executedOrderKeys.has(`${normalizeTicker(i.ticker)}:buy`)), [allBuyList, executedOrderKeys]);
+ const trimList = useMemo(() => allTrimList.filter((i) => !executedOrderKeys.has(`${normalizeTicker(i.ticker)}:sell`)), [allTrimList, executedOrderKeys]);
+ const executedTrimList = useMemo(() => allTrimList.filter((i) => executedOrderKeys.has(`${normalizeTicker(i.ticker)}:sell`)), [allTrimList, executedOrderKeys]);
+ const executedCount = executedBuyList.length + executedTrimList.length;
 
  return (
  <div className="min-h-screen bg-slate-50 dark:bg-iosBg text-slate-900 dark:text-slate-100 max-w-md mx-auto relative transition-colors duration-200">
@@ -2086,6 +2184,16 @@
  {copiedOrders ? '✓ 已複製' : '一鍵複製清單'}
  </button>
  </div>
+ {executedCount > 0 && (
+ <button
+ type="button"
+ onClick={() => setShowExecutedOrders((v) => !v)}
+ className="w-full py-2 px-3 rounded-xl bg-slate-100 dark:bg-slate-900/90 border border-slate-200 dark:border-iosLine text-[11px] font-semibold text-slate-600 dark:text-slate-300 flex items-center justify-between"
+ >
+ <span>✓ 已記帳自動隱藏 {executedCount} 筆建議（基準日 {lastTradingDateStr}）</span>
+ <span className="text-sky-500 dark:text-sky-300 font-bold">{showExecutedOrders ? '收合 ▲' : '檢視 ▼'}</span>
+ </button>
+ )}
 
  <section className="rounded-2xl bg-white dark:bg-iosCard border border-emerald-500/30 p-4 space-y-3">
  <div className="flex items-center justify-between">
@@ -2120,7 +2228,7 @@
  <span className="font-mono text-[11px] text-slate-600 dark:text-slate-300">約 ${Math.round(b.buyAmount).toLocaleString()}</span>
  <button
  type="button"
- onClick={() => openLogModal(b)}
+ onClick={() => openLogModal(b, 'buy')}
  className="px-1.5 py-0.5 rounded bg-sky-500/15 border border-sky-400/30 text-[10px] font-bold text-sky-500 dark:text-sky-300"
  >
  + 日誌
@@ -2131,7 +2239,20 @@
  ))}
  </div>
  ) : (
- <div className="text-xs text-slate-400 py-4 text-center">目前沒有建議買進的標的</div>
+ <div className="text-xs text-slate-400 py-4 text-center">
+ {executedBuyList.length > 0 ? '今日建議買進項目皆已記帳完成' : '目前沒有建議買進的標的'}
+ </div>
+ )}
+ {showExecutedOrders && executedBuyList.length > 0 && (
+ <div className="pt-2 border-t border-slate-200 dark:border-iosLine space-y-2 opacity-60">
+ <div className="text-[10.5px] font-bold text-slate-500 dark:text-slate-400">已執行（{executedBuyList.length}）</div>
+ {executedBuyList.map((b) => (
+ <div key={`done-${b.id}`} className="p-2.5 rounded-xl bg-slate-100 dark:bg-slate-900/60 border border-slate-200 dark:border-iosLine flex items-center justify-between gap-2 text-xs">
+ <span className="font-mono font-bold text-slate-500 dark:text-slate-400 line-through">{b.ticker} {b.name}</span>
+ <span className="font-mono text-emerald-600/80 dark:text-emerald-400/80">✓ 已記帳 ({formatLotsAndShares(b.buyShares)})</span>
+ </div>
+ ))}
+ </div>
  )}
  </section>
 
@@ -2160,7 +2281,7 @@
  <span className="font-mono text-[11px] text-slate-600 dark:text-slate-300">回收 ${Math.round(t.trimAmount).toLocaleString()}</span>
  <button
  type="button"
- onClick={() => openLogModal(t)}
+ onClick={() => openLogModal(t, 'sell')}
  className="px-1.5 py-0.5 rounded bg-sky-500/15 border border-sky-400/30 text-[10px] font-bold text-sky-500 dark:text-sky-300"
  >
  + 日誌
@@ -2171,7 +2292,20 @@
  ))}
  </div>
  ) : (
- <div className="text-xs text-slate-400 py-4 text-center">目前無須執行減碼或停利的標的</div>
+ <div className="text-xs text-slate-400 py-4 text-center">
+ {executedTrimList.length > 0 ? '今日建議減碼項目皆已記帳完成' : '目前無須執行減碼或停利的標的'}
+ </div>
+ )}
+ {showExecutedOrders && executedTrimList.length > 0 && (
+ <div className="pt-2 border-t border-slate-200 dark:border-iosLine space-y-2 opacity-60">
+ <div className="text-[10.5px] font-bold text-slate-500 dark:text-slate-400">已執行（{executedTrimList.length}）</div>
+ {executedTrimList.map((t) => (
+ <div key={`done-trim-${t.id}`} className="p-2.5 rounded-xl bg-slate-100 dark:bg-slate-900/60 border border-slate-200 dark:border-iosLine flex items-center justify-between gap-2 text-xs">
+ <span className="font-mono font-bold text-slate-500 dark:text-slate-400 line-through">{t.ticker} {t.name}</span>
+ <span className="font-mono text-rose-500/80 dark:text-rose-400/80">✓ 已記帳 ({formatLotsAndShares(t.trimShares)})</span>
+ </div>
+ ))}
+ </div>
  )}
  </section>
  </div>
@@ -2197,7 +2331,7 @@
  <section className="rounded-2xl bg-white dark:bg-iosCard border border-violet-500/40 p-3.5 space-y-2.5 shadow-sm">
  <div className="flex items-center justify-between gap-2">
  <div className="flex items-center gap-1.5">
- <span className="text-xs font-extrabold text-violet-500 dark:text-violet-300">ð ¤ 2330 模擬倉 vs 定期定額 (DCA)</span>
+ <span className="text-xs font-extrabold text-violet-500 dark:text-violet-300">🤖 2330 模擬倉 vs 定期定額 (DCA)</span>
  </div>
  <span className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-violet-500/15 text-violet-400 font-bold">
  {simComparison.count} 筆・手續費 {feeDiscount}折
@@ -2481,7 +2615,7 @@
  </div>
  </div>
  <div className="text-[10px] text-slate-300 mt-1 flex items-center justify-between">
- <span>ð ¡️ 保留閒置現金 {cashReservePct}% (${Math.round(analyzed.reservedCash).toLocaleString()})</span>
+ <span>🛡️ 保留閒置現金 {cashReservePct}% (${Math.round(analyzed.reservedCash).toLocaleString()})</span>
  <span>每次最多動用 {maxDeployPct}%</span>
  </div>
  {cashExpanded && (
@@ -2513,7 +2647,7 @@
 
  <section className="rounded-2xl bg-white dark:bg-iosCard border border-amber-500/30 p-4 space-y-4">
  <div className="flex items-center justify-between">
- <h2 className="text-sm font-bold text-amber-500 dark:text-amber-300">ð ¡️ 資金風控與防呆設定</h2>
+ <h2 className="text-sm font-bold text-amber-500 dark:text-amber-300">🛡️ 資金風控與防呆設定</h2>
  <span className="text-[11px] text-slate-400 font-mono">基準：閒置現金 ${Math.round(idleCash).toLocaleString()}</span>
  </div>
  <div className="grid grid-cols-3 gap-2 text-center p-2.5 rounded-xl bg-slate-50 dark:bg-slate-900/80 border border-slate-200 dark:border-iosLine">
@@ -2549,7 +2683,7 @@
  <div className="pt-3 border-t border-slate-200 dark:border-iosLine space-y-2">
  <div className="flex items-center justify-between gap-2">
  <div>
- <div className="text-xs font-bold text-rose-500 dark:text-rose-300">ð ¥ 過熱降檔乘數（防追高）</div>
+ <div className="text-xs font-bold text-rose-500 dark:text-rose-300">🔥 過熱降檔乘數（防追高）</div>
  <div className="text-[10.5px] text-slate-500 dark:text-slate-400 mt-0.5">
  高檔 KDJ / 布林 %B 偏熱時自動縮減建議買進金額
  </div>
@@ -2586,7 +2720,7 @@
  <div className="pt-3 border-t border-slate-200 dark:border-iosLine space-y-2">
  <div className="flex items-center justify-between gap-2">
  <div>
- <div className="text-xs font-bold text-indigo-500 dark:text-indigo-300">ð 總分階梯乘數（分批控管）</div>
+ <div className="text-xs font-bold text-indigo-500 dark:text-indigo-300">🎯 總分階梯乘數（分批控管）</div>
  <div className="text-[10.5px] text-slate-500 dark:text-slate-400 mt-0.5">
  依客觀總分分四段加碼（60/70/80切點），避免單一標的打滿上限
  </div>
@@ -2626,7 +2760,7 @@
 
  <section className="rounded-2xl bg-white dark:bg-iosCard border border-indigo-500/30 p-4 space-y-3">
  <div className="flex items-center justify-between">
- <h2 className="text-sm font-bold text-indigo-500 dark:text-indigo-300">ð °️ 核心 / 衛星配置比例與評價機制</h2>
+ <h2 className="text-sm font-bold text-indigo-500 dark:text-indigo-300">⚖️ 核心 / 衛星配置比例與評價機制</h2>
  <span className="font-mono text-xs font-bold text-slate-700 dark:text-slate-200">
  核心 {coreTargetPct}% / 衛星 {100 - coreTargetPct}%
  </span>
@@ -2664,7 +2798,7 @@
 
  <section className="rounded-2xl bg-white dark:bg-iosCard border border-slate-200 dark:border-iosLine p-4 space-y-3">
  <div className="flex items-center justify-between">
- <h2 className="text-sm font-bold text-slate-900 dark:text-white">ð ¦ 國發會景氣燈號（阿甘波段）</h2>
+ <h2 className="text-sm font-bold text-slate-900 dark:text-white">🚦 國發會景氣燈號（阿甘波段）</h2>
  <span className={`text-[11px] px-2 py-0.5 rounded font-bold ${(BUSINESS_LIGHTS[businessLight] || BUSINESS_LIGHTS.green).badgeClass}`}>
  {(BUSINESS_LIGHTS[businessLight] || BUSINESS_LIGHTS.green).label}
  </span>
@@ -2778,7 +2912,7 @@
  <section className="rounded-2xl bg-white dark:bg-iosCard border border-slate-200 dark:border-iosLine p-4 space-y-3">
  <h2 className="text-sm font-bold text-slate-900 dark:text-white">外觀與自動同步頻率</h2>
  <div className="grid grid-cols-2 gap-2">
- <button type="button" onClick={() => setTheme('dark')} className={`min-h-[40px] rounded-xl text-xs font-bold border ${theme === 'dark' ? 'bg-blue-600 text-white border-blue-400' : 'bg-slate-100 dark:bg-slate-900 border-iosLine'}`}>ð 深色</button>
+ <button type="button" onClick={() => setTheme('dark')} className={`min-h-[40px] rounded-xl text-xs font-bold border ${theme === 'dark' ? 'bg-blue-600 text-white border-blue-400' : 'bg-slate-100 dark:bg-slate-900 border-iosLine'}`}>🌙 深色</button>
  <button type="button" onClick={() => setTheme('light')} className={`min-h-[40px] rounded-xl text-xs font-bold border ${theme === 'light' ? 'bg-blue-600 text-white border-blue-400' : 'bg-slate-100 dark:bg-slate-900 border-iosLine'}`}>☀️ 白色</button>
  </div>
  <div className="flex items-center justify-between pt-2 border-t border-slate-200 dark:border-iosLine">
@@ -2870,7 +3004,7 @@
  </div>
 
  <div className="rounded-2xl bg-white dark:bg-iosCard border border-rose-500/30 p-3.5 space-y-1.5">
- <h2 className="text-sm font-bold text-rose-500 dark:text-rose-300">ð ¥ 過熱降檔乘數（防追高）</h2>
+ <h2 className="text-sm font-bold text-rose-500 dark:text-rose-300">🔥 過熱降檔乘數（防追高）</h2>
  <div className="text-[11px] text-slate-600 dark:text-slate-300 space-y-1 leading-relaxed font-mono">
  <div>• <strong>正常區間 (×1.0)：</strong>K&lt;70 且 J&lt;85 且 %B&lt;70%，按原紀律買進。</div>
  <div>• <strong>微幅偏熱 (×0.75)：</strong>K≥70 或 J≥85 或 %B≥70%，建議買進金額打 75 折。</div>
@@ -2880,7 +3014,7 @@
  </div>
 
  <div className="rounded-2xl bg-white dark:bg-iosCard border border-indigo-500/30 p-3.5 space-y-1.5">
- <h2 className="text-sm font-bold text-indigo-500 dark:text-indigo-300">ð 總分階梯乘數（60/70/80 分切點）</h2>
+ <h2 className="text-sm font-bold text-indigo-500 dark:text-indigo-300">🎯 總分階梯乘數（60/70/80 分切點）</h2>
  <div className="text-[11px] text-slate-600 dark:text-slate-300 space-y-1 leading-relaxed font-mono">
  <div>• <strong>試單區間 (&lt;60 分 / ×0.25)：</strong>剛達門檻或分數偏弱，僅投入 25% 額度。</div>
  <div>• <strong>標準分批 (60~69 分 / ×0.50)：</strong>分數中性偏多，投入一半額度保留子彈。</div>
@@ -3247,14 +3381,14 @@
 
  {overheatDownscaleEnabled && editingItem.overheatMultiplier < 1 && (
  <div className={`p-2 rounded-xl border text-[10.5px] font-semibold flex items-center justify-between ${editingItem.overheatInfo.badgeClass}`}>
- <span>ð ¥ 過熱降檔乘數啟動：{editingItem.overheatInfo.label}</span>
+ <span>🔥 過熱降檔乘數啟動：{editingItem.overheatInfo.label}</span>
  <span className="font-mono font-extrabold">買進金額 ×{editingItem.overheatMultiplier}</span>
  </div>
  )}
 
  {scoreTierEnabled && editingItem.actionType === 'buy' && editingItem.scoreTierMultiplier < 1 && (
  <div className={`p-2 rounded-xl border text-[10.5px] font-semibold flex items-center justify-between ${editingItem.scoreTierInfo.badgeClass}`}>
- <span>ð 總分階梯乘數啟動：{editingItem.scoreTierInfo.label}</span>
+ <span>🎯 總分階梯乘數啟動：{editingItem.scoreTierInfo.label}</span>
  <span className="font-mono font-extrabold">買進金額 ×{editingItem.scoreTierMultiplier}</span>
  </div>
  )}
@@ -3692,6 +3826,22 @@
  <h3 className="text-base font-extrabold text-slate-900 dark:text-white">記錄今日建議 / 實際交易</h3>
  <button type="button" onClick={() => setShowLogModal(false)} className="min-w-[40px] min-h-[40px] rounded-xl bg-slate-100 dark:bg-slate-800 font-bold">✕</button>
  </div>
+ <div className="grid grid-cols-2 gap-1.5 p-1 rounded-xl bg-slate-100 dark:bg-slate-900 border border-slate-200 dark:border-iosLine text-xs font-bold">
+ <button
+ type="button"
+ onClick={() => setLogActionType('buy')}
+ className={`min-h-[36px] rounded-lg transition ${logActionType === 'buy' ? 'bg-rose-600 text-white shadow-sm' : 'text-slate-500 dark:text-slate-400'}`}
+ >
+ 買進 / 加碼
+ </button>
+ <button
+ type="button"
+ onClick={() => setLogActionType('sell')}
+ className={`min-h-[36px] rounded-lg transition ${logActionType === 'sell' ? 'bg-emerald-600 text-white shadow-sm' : 'text-slate-500 dark:text-slate-400'}`}
+ >
+ 減碼 / 停利賣出
+ </button>
+ </div>
  <div className="grid grid-cols-2 gap-2.5 text-xs">
  <label className="space-y-1">
  <span className="text-slate-500">日期</span>
@@ -3714,15 +3864,15 @@
  <input type="number" step="0.01" placeholder="2120" value={logRecPrice} onChange={(e) => setLogRecPrice(e.target.value)} className="w-full h-10 px-2.5 rounded-xl bg-slate-100 dark:bg-slate-900 border border-iosLine font-mono" />
  </label>
  <label className="space-y-1">
- <span className="text-slate-500">系統建議買入股數</span>
+ <span className="text-slate-500">{logActionType === 'sell' ? '系統建議賣出股數' : '系統建議買入股數'}</span>
  <input type="number" placeholder="0" value={logRecShares} onChange={(e) => setLogRecShares(e.target.value)} className="w-full h-10 px-2.5 rounded-xl bg-slate-100 dark:bg-slate-900 border border-iosLine font-mono" />
  </label>
  <label className="space-y-1">
- <span className="text-slate-500">實際買入價格 (Key in)</span>
+ <span className="text-slate-500">{logActionType === 'sell' ? '實際賣出價格 (Key in)' : '實際買入價格 (Key in)'}</span>
  <input type="number" step="0.01" placeholder="實際成交價" value={logActualPrice} onChange={(e) => setLogActualPrice(e.target.value)} className="w-full h-10 px-2.5 rounded-xl bg-slate-100 dark:bg-slate-900 border border-iosLine font-mono" />
  </label>
  <label className="space-y-1">
- <span className="text-slate-500">實際買入股數 (Key in)</span>
+ <span className="text-slate-500">{logActionType === 'sell' ? '實際賣出股數 (Key in)' : '實際買入股數 (Key in)'}</span>
  <input type="number" placeholder="實際股數" value={logActualShares} onChange={(e) => setLogActualShares(e.target.value)} className="w-full h-10 px-2.5 rounded-xl bg-slate-100 dark:bg-slate-900 border border-iosLine font-mono" />
  </label>
  </div>
@@ -3730,6 +3880,44 @@
  <span className="text-slate-500">備註 / 當下市場氛圍</span>
  <textarea rows="2" placeholder="例如：破季線低接、等待拉回再加碼..." value={logNote} onChange={(e) => setLogNote(e.target.value)} className="w-full p-2.5 rounded-xl bg-slate-100 dark:bg-slate-900 border border-iosLine" />
  </label>
+ {(() => {
+ const px = Number(logActualPrice) || 0;
+ const sh = Math.max(0, Math.floor(Number(logActualShares) || 0));
+ const isSell = logActionType === 'sell';
+ const gross = px > 0 && sh > 0 ? px * sh : 0;
+ const fee = gross > 0 ? Math.max(1, Math.floor(gross * 0.001425 * feeDiscount)) : 0;
+ const tax = isSell && gross > 0 ? Math.floor(gross * 0.003) : 0;
+ const netCash = gross > 0 ? (isSell ? Math.round(gross - fee - tax) : -Math.round(gross + fee)) : 0;
+ return (
+ <label className="flex items-start gap-2.5 p-2.5 rounded-xl bg-slate-100/90 dark:bg-slate-900/90 border border-slate-200 dark:border-iosLine cursor-pointer select-none">
+ <input
+ type="checkbox"
+ checked={logSyncInventory}
+ onChange={(e) => setLogSyncInventory(e.target.checked)}
+ className="mt-0.5 w-4 h-4 accent-blue-600 shrink-0"
+ />
+ <div className="text-[11px] leading-snug space-y-0.5 min-w-0">
+ <div className="font-bold text-slate-800 dark:text-slate-100">
+ 同步更新庫存股數與閒置現金
+ </div>
+ {logSyncInventory ? (
+ <div className="font-mono text-[10.5px] text-slate-500 dark:text-slate-400">
+ {gross > 0 ? (
+ <>
+ 股數 <span className={isSell ? 'text-emerald-500 font-bold' : 'text-rose-500 font-bold'}>{isSell ? `-${sh}` : `+${sh}`}</span> 股 · 現金 <span className={netCash >= 0 ? 'text-emerald-500 font-bold' : 'text-rose-500 font-bold'}>{netCash >= 0 ? `+$${netCash.toLocaleString()}` : `-$${Math.abs(netCash).toLocaleString()}`}</span>
+ {`（含手續費 $${fee}${isSell ? `・證交稅 $${tax}` : ''}）`}
+ </>
+ ) : '填寫實際價格與股數後自動試算扣/加金額'}
+ </div>
+ ) : (
+ <div className="text-[10.5px] text-amber-500">
+ 僅寫入交易日誌，不更動庫存股數與閒置現金（適合補登舊紀錄）
+ </div>
+ )}
+ </div>
+ </label>
+ );
+ })()}
  <button
  type="button"
  disabled={isSubmittingLog}
