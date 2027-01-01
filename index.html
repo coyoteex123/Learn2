@@ -7,7 +7,7 @@
  <meta name="apple-mobile-web-app-capable" content="yes" />
  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
  <meta name="apple-mobile-web-app-title" content="台股量化決策" />
- <title>台股與ETF量化庫存決策 App v5.26</title>
+ <title>台股與ETF量化庫存決策 App v5.27</title>
  <script src="https://cdn.tailwindcss.com"></script>
  <script crossorigin src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
  <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
@@ -177,6 +177,53 @@
  scrollbar-width: none;
  -webkit-overflow-scrolling: touch;
  }
+
+/* FF 經典點陣對話框區塊 (v5.27) */
+.ff-advisor-bar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.ff-avatar-wrap {
+  width: 52px;
+  height: 52px;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: radial-gradient(circle, rgba(37, 99, 235, 0.28) 0%, transparent 70%);
+}
+.ff-avatar-wrap svg {
+  width: 48px;
+  height: 48px;
+  image-rendering: pixelated;
+  shape-rendering: crispEdges;
+}
+.ff-dialog-box {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  background: linear-gradient(180deg, #1b3488 0%, #091540 100%);
+  border: 2px solid #e2e8f0;
+  box-shadow: 0 0 0 2px #0f172a, inset 0 0 0 1px rgba(255, 255, 255, 0.3);
+  border-radius: 6px;
+  padding: 8px 12px;
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: #f8fafc;
+}
+.ff-dialog-box::before {
+  content: "";
+  position: absolute;
+  left: -6px;
+  top: 50%;
+  transform: translateY(-50%) rotate(45deg);
+  width: 8px;
+  height: 8px;
+  background: #122463;
+  border-left: 2px solid #e2e8f0;
+  border-bottom: 2px solid #e2e8f0;
+}
 </style>
 </head>
 <body>
@@ -186,7 +233,7 @@
  const { useState, useEffect, useMemo, useRef, useCallback } = React;
 
  const STORAGE_KEY = 'tw_quant_iphone_pwa_v2';
- const APP_VERSION = 'v5.26';
+ const APP_VERSION = 'v5.27';
  const DEFAULT_GAS_URL = 'https://script.google.com/macros/s/AKfycbyX61H_eb-_R3HIbTNktHpTNm9-uN4_K3IsQhty3XfDXXkKiHhBYObkx2ztTKkVwuiwgA/exec';
 
  const BUSINESS_LIGHTS = {
@@ -499,6 +546,57 @@
  const m = s.match(/(\d{4})-(\d{1,2})-(\d{1,2})/);
  if (!m) return '';
  return `${m[1]}-${m[2].padStart(2, '0')}-${m[3].padStart(2, '0')}`;
+ }
+
+
+ function BlackMageAvatar({ mode = 'idle' }) {
+ const palette = {
+ K: '#020617',
+ H: '#facc15',
+ h: '#ca8a04',
+ B: '#2563eb',
+ b: '#1e3a8a',
+ S: '#f1f5f9',
+ E: mode === 'sell' ? '#fb7185' : (mode === 'buy' ? '#4ade80' : '#fef08a'),
+ T: '#38bdf8'
+ };
+ const grid = [
+ "......KK........",
+ ".....KHHK.......",
+ ".....KhHHK......",
+ ".....KhhHHK.....",
+ "...KKKhhHHKKK...",
+ "...KhhhhHHHHHK..",
+ "..KhKKKKKKKKhhK.",
+ "...KKKKEKKEKKK..",
+ "...KBBBBBBBBK...",
+ "...KBBBBbBBBBK..",
+ "..KBBBBbbBBBbbK.",
+ "..KSSBBbbbBBSSK.",
+ "..KKBBBbbBBBBKK.",
+ "...KbbBBbbBBbK..",
+ "...KbbbbbbbbbK..",
+ "....KKK...KKK..."
+ ];
+ if (mode === 'idle') {
+ grid[7] = "...KKKKKKKKKK...";
+ } else if (mode === 'warm') {
+ grid[6] = "..KhKKKKKKKKhhKT";
+ }
+ const rects = [];
+ for (let y = 0; y < grid.length; y++) {
+ for (let x = 0; x < grid[y].length; x++) {
+ const ch = grid[y][x];
+ if (ch !== '.' && palette[ch]) {
+ rects.push(<rect key={`${x}-${y}`} x={x} y={y} width="1" height="1" fill={palette[ch]} />);
+ }
+ }
+ }
+ return (
+ <svg viewBox="0 0 16 16" shapeRendering="crispEdges">
+ {rects}
+ </svg>
+ );
  }
 
  function isSellTradeLog(l) {
@@ -2191,17 +2289,53 @@
 
  {activeTab === 'orders' && (
  <div className="space-y-4">
- <div className="flex items-center justify-between">
- <div>
+ <div className="flex items-center justify-between gap-2">
+ <div className="min-w-0">
  <h2 className="text-base font-bold text-slate-900 dark:text-white">今日客觀下單清單</h2>
  <p className="text-xs text-slate-500 dark:text-slate-400">
  單次安全上限 ${Math.round(analyzed.cappedCashPool).toLocaleString()} (保留閒置現金 {cashReservePct}%)
  </p>
  </div>
- <button type="button" onClick={handleCopyOrderSummary} className="min-h-[44px] px-4 rounded-xl bg-blue-600 active:bg-blue-500 text-xs font-bold text-white">
+ <button type="button" onClick={handleCopyOrderSummary} className="min-h-[44px] px-4 rounded-xl bg-blue-600 active:bg-blue-500 text-xs font-bold text-white whitespace-nowrap shrink-0">
  {copiedOrders ? '✓ 已複製' : '一鍵複製清單'}
  </button>
  </div>
+ {(() => {
+ let mageMode = 'idle';
+ let mageMsg = null;
+ if (trimList.length > 0) {
+ const topT = trimList[0];
+ mageMode = 'sell';
+ mageMsg = (
+ <>警告！<strong>{topT.ticker} {topT.name}</strong> 觸發減碼／停利訊號，建議賣出 <strong>{formatLotsAndShares(topT.trimShares)}</strong>，先把獲利收進口袋！</>
+ );
+ } else if (buyList.length > 0) {
+ const topB = buyList[0];
+ const isWarm = overheatDownscaleEnabled && topB.overheatMultiplier < 1;
+ mageMode = isWarm ? 'warm' : 'buy';
+ mageMsg = isWarm ? (
+ <>施放降檔魔法！<strong>{topB.ticker} {topB.name}</strong> 略為偏熱（×{topB.overheatMultiplier}），建議先分批買進 <strong>{formatLotsAndShares(topB.buyShares)}</strong>。</>
+ ) : (
+ <>魔力匯聚！今日建議買進 <strong>{topB.ticker} {topB.name}</strong> 共 <strong>{formatLotsAndShares(topB.buyShares)}</strong>。</>
+ );
+ } else if (executedCount > 0) {
+ mageMode = 'idle';
+ mageMsg = <>今日 <strong>{executedCount}</strong> 筆建議皆已記帳完成，收起法杖休息吧！</>;
+ } else {
+ mageMode = 'idle';
+ mageMsg = <>今天沒有買賣訊號，收起法杖泡杯茶休息吧。</>;
+ }
+ return (
+ <div className="ff-advisor-bar">
+ <div className="ff-avatar-wrap">
+ <BlackMageAvatar mode={mageMode} />
+ </div>
+ <div className="ff-dialog-box">
+ {mageMsg}
+ </div>
+ </div>
+ );
+ })()}
  {executedCount > 0 && (
  <button
  type="button"
