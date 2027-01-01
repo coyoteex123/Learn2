@@ -7,7 +7,7 @@
  <meta name="apple-mobile-web-app-capable" content="yes" />
  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
  <meta name="apple-mobile-web-app-title" content="台股量化決策" />
- <title>台股與ETF量化庫存決策 App v5.25</title>
+ <title>台股與ETF量化庫存決策 App v5.26</title>
  <script src="https://cdn.tailwindcss.com"></script>
  <script crossorigin src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
  <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
@@ -169,7 +169,7 @@
  }
  
 
- .no-scrollbar::-webkit-scrollbar {
+.no-scrollbar::-webkit-scrollbar {
  display: none;
  }
  .no-scrollbar {
@@ -186,7 +186,7 @@
  const { useState, useEffect, useMemo, useRef, useCallback } = React;
 
  const STORAGE_KEY = 'tw_quant_iphone_pwa_v2';
- const APP_VERSION = 'v5.25';
+ const APP_VERSION = 'v5.26';
  const DEFAULT_GAS_URL = 'https://script.google.com/macros/s/AKfycbyX61H_eb-_R3HIbTNktHpTNm9-uN4_K3IsQhty3XfDXXkKiHhBYObkx2ztTKkVwuiwgA/exec';
 
  const BUSINESS_LIGHTS = {
@@ -499,6 +499,15 @@
  const m = s.match(/(\d{4})-(\d{1,2})-(\d{1,2})/);
  if (!m) return '';
  return `${m[1]}-${m[2].padStart(2, '0')}-${m[3].padStart(2, '0')}`;
+ }
+
+ function isSellTradeLog(l) {
+ if (!l || typeof l !== 'object') return false;
+ const actionRaw = String(l.actionType || l.type || l.action || '').trim().toLowerCase();
+ if (actionRaw === 'sell' || actionRaw === 'trim' || actionRaw.includes('賣') || actionRaw.includes('減碼')) return true;
+ if (actionRaw === 'buy') return false;
+ const noteStr = String(l.note || '');
+ return noteStr.includes('賣出') || noteStr.includes('減碼') || noteStr.includes('停利');
  }
 
  function getLastTwTradingDateStr(now = new Date()) {
@@ -882,13 +891,21 @@
  if (gasRes.version) setGasVersion(gasRes.version);
  if (Array.isArray(gasRes.tradeLogs)) {
  setTradeLogs((prev) => {
+ const prevById = new Map(prev.map((item) => [String(item?.id || ''), item]));
+ const normalizedCloud = gasRes.tradeLogs.map((item) => {
+ const old = prevById.get(String(item?.id || ''));
+ if (!item.actionType && old?.actionType) {
+ return { ...item, actionType: old.actionType };
+ }
+ return item;
+ });
  const localOnly = prev.filter((item) => item && item.isLocalOnly);
- if (gasRes.tradeLogs.length === 0 && prev.length > 0) {
+ if (normalizedCloud.length === 0 && prev.length > 0) {
  return prev;
  }
- const cloudIds = new Set(gasRes.tradeLogs.map((item) => String(item.id || '')));
+ const cloudIds = new Set(normalizedCloud.map((item) => String(item.id || '')));
  const mergedLocal = localOnly.filter((item) => !cloudIds.has(String(item.id || '')));
- return [...mergedLocal, ...gasRes.tradeLogs];
+ return [...mergedLocal, ...normalizedCloud];
  });
  }
  const nextFlash = {};
@@ -1685,20 +1702,21 @@
  };
 
  const lastTradingDateStr = useMemo(() => getLastTwTradingDateStr(), [lastUpdatedTime, marketOpen]);
- const executedOrderKeys = useMemo(() => {
+ const { executedOrderKeys, executedOrderSharesMap } = useMemo(() => {
  const keys = new Set();
+ const sharesMap = {};
  tradeLogs.forEach((l) => {
  if (!l) return;
  const logDateNorm = normalizeLogDateStr(l.date);
  if (!logDateNorm || logDateNorm < lastTradingDateStr) return;
  const c = normalizeTicker(l.code || l.ticker);
  if (!c) return;
- const isSellLog = String(l.actionType || '').toLowerCase() === 'sell'
- || String(l.note || '').includes('賣出')
- || String(l.note || '').includes('減碼');
- keys.add(`${c}:${isSellLog ? 'sell' : 'buy'}`);
+ const key = `${c}:${isSellTradeLog(l) ? 'sell' : 'buy'}`;
+ keys.add(key);
+ const execSh = Number(l.actualShares) > 0 ? Number(l.actualShares) : (Number(l.recShares) || 0);
+ sharesMap[key] = (sharesMap[key] || 0) + execSh;
  });
- return keys;
+ return { executedOrderKeys: keys, executedOrderSharesMap: sharesMap };
  }, [tradeLogs, lastTradingDateStr]);
 
  const allBuyList = useMemo(() => analyzed.items.filter((i) => i.actionType === 'buy' && i.buyShares > 0), [analyzed.items]);
@@ -2249,7 +2267,7 @@
  {executedBuyList.map((b) => (
  <div key={`done-${b.id}`} className="p-2.5 rounded-xl bg-slate-100 dark:bg-slate-900/60 border border-slate-200 dark:border-iosLine flex items-center justify-between gap-2 text-xs">
  <span className="font-mono font-bold text-slate-500 dark:text-slate-400 line-through">{b.ticker} {b.name}</span>
- <span className="font-mono text-emerald-600/80 dark:text-emerald-400/80">✓ 已記帳 ({formatLotsAndShares(b.buyShares)})</span>
+ <span className="font-mono text-emerald-600/80 dark:text-emerald-400/80">✓ 已記帳 ({formatLotsAndShares(executedOrderSharesMap[`${normalizeTicker(b.ticker)}:buy`] ?? b.buyShares)})</span>
  </div>
  ))}
  </div>
@@ -2302,7 +2320,7 @@
  {executedTrimList.map((t) => (
  <div key={`done-trim-${t.id}`} className="p-2.5 rounded-xl bg-slate-100 dark:bg-slate-900/60 border border-slate-200 dark:border-iosLine flex items-center justify-between gap-2 text-xs">
  <span className="font-mono font-bold text-slate-500 dark:text-slate-400 line-through">{t.ticker} {t.name}</span>
- <span className="font-mono text-rose-500/80 dark:text-rose-400/80">✓ 已記帳 ({formatLotsAndShares(t.trimShares)})</span>
+ <span className="font-mono text-rose-500/80 dark:text-rose-400/80">✓ 已記帳 ({formatLotsAndShares(executedOrderSharesMap[`${normalizeTicker(t.ticker)}:sell`] ?? t.trimShares)})</span>
  </div>
  ))}
  </div>
@@ -2451,7 +2469,7 @@
 
  const tradePrice = l.actualPrice > 0 ? l.actualPrice : (l.recPrice > 0 ? l.recPrice : 0);
  const tradeShares = l.actualShares > 0 ? l.actualShares : (l.recShares > 0 ? l.recShares : 0);
- const isSell = String(l.note || '').includes('賣出') || String(l.actionType || '').toLowerCase() === 'sell';
+ const isSell = isSellTradeLog(l);
  const tradeTypeLabel = isSell
  ? (tradeShares > 0 && tradeShares < 1000 ? '盤中零股賣出' : '普通賣出')
  : (tradeShares > 0 && tradeShares < 1000 ? '盤中零股買進' : '普通買進');
