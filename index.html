@@ -7,7 +7,7 @@
  <meta name="apple-mobile-web-app-capable" content="yes" />
  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
  <meta name="apple-mobile-web-app-title" content="台股量化決策" />
- <title>台股與ETF量化庫存決策 App v5.15</title>
+ <title>台股與ETF量化庫存決策 App v5.16</title>
  <script src="https://cdn.tailwindcss.com"></script>
  <script crossorigin src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
  <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
@@ -35,6 +35,9 @@
  :root {
  --sat: env(safe-area-inset-top, 0px);
  --sab: env(safe-area-inset-bottom, 0px);
+ }
+ html {
+ font-size: 17px;
  }
  html, body {
  -webkit-tap-highlight-color: transparent;
@@ -122,7 +125,7 @@
  const { useState, useEffect, useMemo, useRef, useCallback } = React;
 
  const STORAGE_KEY = 'tw_quant_iphone_pwa_v2';
- const APP_VERSION = 'v5.15';
+ const APP_VERSION = 'v5.16';
  const DEFAULT_GAS_URL = 'https://script.google.com/macros/s/AKfycbyX61H_eb-_R3HIbTNktHpTNm9-uN4_K3IsQhty3XfDXXkKiHhBYObkx2ztTKkVwuiwgA/exec';
 
  const BUSINESS_LIGHTS = {
@@ -604,6 +607,9 @@
  const [theme, setTheme] = useState(() =>
  initGlobal.theme === 'light' ? 'light' : 'dark'
  );
+ const [portfolioViewMode, setPortfolioViewMode] = useState(() =>
+ ['card', 'grid', 'list'].includes(initGlobal.portfolioViewMode) ? initGlobal.portfolioViewMode : 'card'
+ );
  const [sheetSourceUrl, setSheetSourceUrl] = useState(() => initAcc.sheetSourceUrl || '');
  const [countdown, setCountdown] = useState(30);
  const [isRefreshing, setIsRefreshing] = useState(false);
@@ -646,7 +652,7 @@
  else rootEl.classList.remove('dark');
  const metaTheme = document.querySelector('meta[name="theme-color"]');
  if (metaTheme) {
- metaTheme.setAttribute('content', theme === 'dark' ? '#020617' : '#f8fafc');
+ metaTheme.setAttribute('content', theme === 'dark' ? '#0c0b0a' : '#f8fafc');
  }
  }, [theme]);
 
@@ -722,12 +728,13 @@
  businessLight,
  trackInterval,
  theme,
+ portfolioViewMode,
  feeDiscount
  }
  })
  );
  } catch {}
- }, [activeAccountId, accountNames, buildCurrentAccountSnapshot, overheatDownscaleEnabled, scoreTierEnabled, marketInfo, weights, minScore, businessLight, trackInterval, theme, feeDiscount]);
+ }, [activeAccountId, accountNames, buildCurrentAccountSnapshot, overheatDownscaleEnabled, scoreTierEnabled, marketInfo, weights, minScore, businessLight, trackInterval, theme, portfolioViewMode, feeDiscount]);
 
  const triggerPriceTick = useCallback(
  async (manual = false) => {
@@ -1492,62 +1499,54 @@
 
  return (
  <div className="min-h-screen bg-slate-50 dark:bg-iosBg text-slate-900 dark:text-slate-100 max-w-md mx-auto relative transition-colors duration-200">
- <header className="sticky top-0 z-20 bg-white/90 dark:bg-iosBg/90 backdrop-blur-md border-b border-slate-200 dark:border-iosLine safe-top px-4 pb-2.5 space-y-2">
+ <header className="sticky top-0 z-20 bg-white/95 dark:bg-iosBg/95 backdrop-blur-md border-b border-slate-200 dark:border-iosLine safe-top px-3.5 pb-2">
  <div className="flex items-center justify-between gap-2">
- <div>
- <div className="flex items-center gap-2 flex-wrap">
- <span className={`w-2 h-2 rounded-full ${marketOpen ? 'bg-emerald-400 animate-pulse' : 'bg-amber-400'}`}></span>
- <h1 className="text-base font-bold tracking-tight">台股量化庫存決策</h1>
- <span className={`text-[10px] px-1.5 py-0.5 rounded font-bold ${
+ <div className="min-w-0 flex-1">
+ <div className="flex items-center gap-1.5 flex-wrap">
+ <span className={`w-2 h-2 rounded-full shrink-0 ${marketOpen ? 'bg-emerald-400 animate-pulse' : 'bg-amber-400'}`}></span>
+ <h1 className="text-[17px] font-bold tracking-tight truncate">台股量化庫存</h1>
+ <span className={`text-[10.5px] px-1.5 py-0.5 rounded font-bold shrink-0 ${
  marketInfo?.status === 'bull'
  ? 'bg-rose-500/20 text-rose-400'
  : marketInfo?.status === 'bear'
  ? 'bg-emerald-500/20 text-emerald-400'
  : 'bg-slate-700/60 text-slate-300'
  }`}>
- {marketInfo?.status === 'bull' ? '大盤多頭' : marketInfo?.status === 'bear' ? '破季線低接' : '大盤中性'}
+ {marketInfo?.status === 'bull' ? '多頭' : marketInfo?.status === 'bear' ? '破季線' : '中性'}
  </span>
- <span className={`text-[10px] px-1.5 py-0.5 rounded font-bold ${(BUSINESS_LIGHTS[businessLight] || BUSINESS_LIGHTS.green).badgeClass}`}>
- 景氣{(BUSINESS_LIGHTS[businessLight] || BUSINESS_LIGHTS.green).label}
+ <span className={`text-[10.5px] px-1.5 py-0.5 rounded font-bold shrink-0 ${(BUSINESS_LIGHTS[businessLight] || BUSINESS_LIGHTS.green).badgeClass}`}>
+ {(BUSINESS_LIGHTS[businessLight] || BUSINESS_LIGHTS.green).label}
  </span>
  </div>
- <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
+ <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 truncate">
  {trackInterval > 0
- ? (marketOpen ? `自動同步 ${trackInterval}s (${countdown}s)` : '已收盤・暫停自動同步')
- : '手動模式'}
- {lastUpdatedTime ? `・${lastUpdatedTime}` : ''}・前端 {APP_VERSION} / 後端 {gasVersion}
+ ? (marketOpen ? `同步 ${trackInterval}s(${countdown}s)` : '已收盤')
+ : '手動'}
+ {lastUpdatedTime ? `・${lastUpdatedTime}` : ''}・{APP_VERSION}/{gasVersion}
  </p>
  </div>
+ <div className="flex items-center gap-1.5 shrink-0">
+ <select
+ aria-label="切換帳戶"
+ value={activeAccountId}
+ onChange={(e) => switchAccount(e.target.value)}
+ className="min-h-[38px] max-w-[104px] px-2 rounded-xl bg-slate-100 dark:bg-iosElevated text-slate-900 dark:text-slate-100 border border-slate-300 dark:border-iosLine text-xs font-bold outline-none"
+ >
+ {ACCOUNT_IDS.map((aid) => (
+ <option key={aid} value={aid}>
+ {accountNames[aid] || DEFAULT_ACCOUNT_NAMES[aid]}
+ </option>
+ ))}
+ </select>
  <button
  type="button"
  disabled={isRefreshing}
  onClick={() => triggerPriceTick(true)}
- className="min-h-[44px] px-3.5 rounded-xl bg-slate-200/80 dark:bg-iosElevated active:scale-95 disabled:opacity-60 text-xs font-semibold text-sky-600 dark:text-sky-300 border border-slate-300 dark:border-iosLine transition shrink-0"
+ className="min-h-[38px] px-2.5 rounded-xl bg-slate-200/80 dark:bg-iosElevated active:scale-95 disabled:opacity-60 text-xs font-bold text-sky-600 dark:text-sky-300 border border-slate-300 dark:border-iosLine transition shrink-0"
  >
- {isRefreshing ? '同步中...' : '刷新報價'}
+ {isRefreshing ? '同步中' : '刷新'}
  </button>
  </div>
- <div className="grid grid-cols-3 gap-1 p-1 rounded-xl bg-slate-100 dark:bg-slate-900/90 border border-slate-200 dark:border-iosLine">
- {ACCOUNT_IDS.map((aid) => {
- const active = activeAccountId === aid;
- const activeCls = aid === 'acc3'
- ? 'bg-violet-600 text-white shadow-sm'
- : 'bg-blue-600 text-white shadow-sm';
- return (
- <button
- key={aid}
- type="button"
- onClick={() => switchAccount(aid)}
- className={`min-h-[32px] px-1.5 rounded-lg text-[11px] font-bold truncate transition ${
- active
- ? activeCls
- : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
- }`}
- >
- {accountNames[aid] || DEFAULT_ACCOUNT_NAMES[aid]}
- </button>
- );
- })}
  </div>
  </header>
 
@@ -1603,19 +1602,41 @@
  </section>
 
  <div className="flex items-center justify-between gap-2 pb-1">
- <span className="text-xs font-bold text-slate-500 dark:text-slate-400">
+ <span className="text-sm font-bold text-slate-600 dark:text-slate-300 shrink-0">
  {isRefreshing && analyzed.items.length === 0 ? '買入庫存 (同步中...)' : `買入庫存 (${analyzed.items.length})`}
  </span>
+ <div className="flex items-center gap-1.5">
+ <div className="flex items-center p-0.5 rounded-xl bg-slate-200/80 dark:bg-iosElevated border border-slate-300 dark:border-iosLine">
+ {[
+ { id: 'card', label: '卡片' },
+ { id: 'grid', label: '並排' },
+ { id: 'list', label: '條列' }
+ ].map((vm) => (
+ <button
+ key={vm.id}
+ type="button"
+ onClick={() => setPortfolioViewMode(vm.id)}
+ className={`px-2 py-1 rounded-lg text-[11px] font-bold transition ${
+ portfolioViewMode === vm.id
+ ? 'bg-blue-600 text-white shadow-sm'
+ : 'text-slate-600 dark:text-slate-400'
+ }`}
+ >
+ {vm.label}
+ </button>
+ ))}
+ </div>
  <button
  type="button"
  onClick={() => setShowAddModal(true)}
- className="min-h-[40px] px-4 rounded-xl bg-blue-600 active:bg-blue-500 text-xs font-bold text-white shadow-sm transition"
+ className="min-h-[36px] px-3 rounded-xl bg-blue-600 active:bg-blue-500 text-xs font-bold text-white shadow-sm transition shrink-0"
  >
  + 新增
  </button>
  </div>
+ </div>
 
- <section className="space-y-3">
+ <section className={portfolioViewMode === 'grid' ? 'grid grid-cols-2 gap-2.5' : portfolioViewMode === 'list' ? 'rounded-2xl bg-white dark:bg-iosCard border border-slate-200 dark:border-iosLine divide-y divide-slate-200 dark:divide-iosLine overflow-hidden shadow-sm' : 'space-y-3'}>
  {analyzed.items.map((item) => {
  const flashCls = flashMap[item.id] === 'up' ? 'animate-flash-up' : flashMap[item.id] === 'down' ? 'animate-flash-down' : '';
  const baseRef = item.prevClose || item.price;
@@ -1623,6 +1644,89 @@
  const isUp = priceDiff > 0.0001;
  const isDown = priceDiff < -0.0001;
  const pctBPercent = Math.max(0, Math.min(100, item.bollingerPctB * 100));
+
+ if (portfolioViewMode === 'grid') {
+ return (
+ <div
+ key={item.id}
+ onClick={() => setEditingId(item.id)}
+ className={`rounded-2xl bg-white dark:bg-iosCard border border-slate-200 dark:border-iosLine p-3 shadow-sm active:scale-[0.98] transition cursor-pointer flex flex-col justify-between gap-2 ${flashCls}`}
+ >
+ <div className="flex items-start justify-between gap-1">
+ <div className="min-w-0">
+ <div className="font-mono font-extrabold text-sm text-slate-900 dark:text-white leading-tight">{item.ticker}</div>
+ <div className="text-xs font-bold text-slate-700 dark:text-slate-200 truncate">{item.name}</div>
+ </div>
+ <span className={`text-[10px] px-1.5 py-0.5 rounded font-bold shrink-0 ${
+ item.role === 'core'
+ ? 'bg-indigo-500/20 text-indigo-400 border border-indigo-500/30'
+ : 'bg-amber-500/20 text-amber-400 border border-amber-500/30'
+ }`}>
+ {item.role === 'core' ? '核心' : '衛星'}
+ </span>
+ </div>
+
+ <div className="flex items-baseline justify-between gap-1">
+ <span className={`font-mono font-extrabold text-lg ${isUp ? 'text-rose-500 dark:text-rose-400' : isDown ? 'text-emerald-600 dark:text-emerald-400' : 'text-slate-900 dark:text-white'}`}>
+ ${item.price}
+ </span>
+ <span className={`font-mono text-[11px] font-bold ${isUp ? 'text-rose-500 dark:text-rose-400' : isDown ? 'text-emerald-600 dark:text-emerald-400' : 'text-slate-400'}`}>
+ {isUp ? `▲${item.dayChangePct.toFixed(1)}%` : isDown ? `▼${Math.abs(item.dayChangePct).toFixed(1)}%` : '0.0%'}
+ </span>
+ </div>
+
+ <div className="grid grid-cols-2 gap-1 text-center pt-1.5 border-t border-slate-100 dark:border-iosLine">
+ <div className="bg-slate-50 dark:bg-slate-900/70 rounded-lg py-1">
+ <div className="text-[10px] text-slate-500 dark:text-slate-400">評價</div>
+ <div className="font-mono font-extrabold text-sm text-sky-600 dark:text-sky-300 leading-tight">{item.score.toFixed(0)}</div>
+ </div>
+ <div className="bg-slate-50 dark:bg-slate-900/70 rounded-lg py-1">
+ <div className="text-[10px] text-slate-500 dark:text-slate-400">佔比</div>
+ <div className="font-mono font-bold text-xs text-slate-700 dark:text-slate-200 leading-tight">{item.currentPct.toFixed(1)}%</div>
+ </div>
+ </div>
+ </div>
+ );
+ }
+
+ if (portfolioViewMode === 'list') {
+ return (
+ <div
+ key={item.id}
+ onClick={() => setEditingId(item.id)}
+ className={`px-3 py-2.5 flex items-center justify-between gap-2 active:bg-slate-50 dark:active:bg-slate-900/80 transition cursor-pointer ${flashCls}`}
+ >
+ <div className="min-w-0 flex-1">
+ <div className="flex items-center gap-1.5">
+ <span className="font-mono font-extrabold text-sm text-slate-900 dark:text-white">{item.ticker}</span>
+ <span className="text-sm font-bold text-slate-700 dark:text-slate-200 truncate">{item.name}</span>
+ <span className={`text-[9.5px] px-1 py-0.5 rounded font-bold shrink-0 ${
+ item.role === 'core'
+ ? 'bg-indigo-500/20 text-indigo-400'
+ : 'bg-amber-500/20 text-amber-400'
+ }`}>
+ {item.role === 'core' ? '核' : '衛'}
+ </span>
+ </div>
+ <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate mt-0.5">
+ {formatLotsAndShares(item.shares)}・{item.currentPct.toFixed(1)}% / {item.targetPct}%
+ </div>
+ </div>
+ <div className="text-center shrink-0 min-w-[42px] px-1.5 py-1 rounded-lg bg-slate-50 dark:bg-slate-900/70">
+ <div className="text-[9.5px] text-slate-500 dark:text-slate-400 leading-none">評價</div>
+ <div className="font-mono font-extrabold text-sm text-sky-600 dark:text-sky-300 mt-0.5 leading-none">{item.score.toFixed(0)}</div>
+ </div>
+ <div className="text-right shrink-0 min-w-[76px]">
+ <div className={`font-mono font-extrabold text-base leading-tight ${isUp ? 'text-rose-500 dark:text-rose-400' : isDown ? 'text-emerald-600 dark:text-emerald-400' : 'text-slate-900 dark:text-white'}`}>
+ ${item.price}
+ </div>
+ <div className={`font-mono text-[11px] font-bold leading-tight ${isUp ? 'text-rose-500 dark:text-rose-400' : isDown ? 'text-emerald-600 dark:text-emerald-400' : 'text-slate-400'}`}>
+ {isUp ? `▲${item.dayChangePct.toFixed(2)}%` : isDown ? `▼${Math.abs(item.dayChangePct).toFixed(2)}%` : '0.00%'}
+ </div>
+ </div>
+ </div>
+ );
+ }
 
  return (
  <div
@@ -1633,9 +1737,9 @@
  <div className="flex items-start justify-between gap-2">
  <div>
  <div className="flex items-center gap-1.5 flex-wrap">
- <span className="font-mono font-extrabold text-sm text-slate-900 dark:text-white">{item.ticker}</span>
- <span className="text-xs font-bold text-slate-700 dark:text-slate-200 truncate max-w-[130px]">{item.name}</span>
- <span className={`text-[9px] px-1.5 py-0.5 rounded font-bold shrink-0 ${
+ <span className="font-mono font-extrabold text-base text-slate-900 dark:text-white">{item.ticker}</span>
+ <span className="text-sm font-bold text-slate-700 dark:text-slate-200 truncate max-w-[140px]">{item.name}</span>
+ <span className={`text-[10px] px-1.5 py-0.5 rounded font-bold shrink-0 ${
  item.role === 'core'
  ? 'bg-indigo-500/20 text-indigo-400 border border-indigo-500/30'
  : 'bg-amber-500/20 text-amber-400 border border-amber-500/30'
@@ -1643,26 +1747,26 @@
  {item.role === 'core' ? '核心' : '衛星'}
  </span>
  {overheatDownscaleEnabled && item.overheatMultiplier < 1 && (
- <span className={`text-[9px] px-1.5 py-0.5 rounded font-bold border shrink-0 ${item.overheatInfo.badgeClass}`}>
+ <span className={`text-[10px] px-1.5 py-0.5 rounded font-bold border shrink-0 ${item.overheatInfo.badgeClass}`}>
  降檔 ×{item.overheatMultiplier}
  </span>
  )}
  {scoreTierEnabled && item.actionType === 'buy' && item.scoreTierMultiplier < 1 && (
- <span className={`text-[9px] px-1.5 py-0.5 rounded font-bold border shrink-0 ${item.scoreTierInfo.badgeClass}`}>
+ <span className={`text-[10px] px-1.5 py-0.5 rounded font-bold border shrink-0 ${item.scoreTierInfo.badgeClass}`}>
  {item.scoreTierInfo.label} ×{item.scoreTierMultiplier}
  </span>
  )}
  </div>
- <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
+ <div className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
  {formatLotsAndShares(item.shares)} ・ 目前 {item.currentPct.toFixed(1)}% / 目標 {item.targetPct}%
  </div>
  </div>
 
  <div className="text-right">
- <div className={`font-mono font-extrabold text-lg ${isUp ? 'text-rose-500 dark:text-rose-400' : isDown ? 'text-emerald-600 dark:text-emerald-400' : 'text-slate-900 dark:text-white'}`}>
+ <div className={`font-mono font-extrabold text-xl leading-tight ${isUp ? 'text-rose-500 dark:text-rose-400' : isDown ? 'text-emerald-600 dark:text-emerald-400' : 'text-slate-900 dark:text-white'}`}>
  ${item.price}
  </div>
- <div className={`font-mono text-[11px] font-semibold ${isUp ? 'text-rose-500 dark:text-rose-400' : isDown ? 'text-emerald-600 dark:text-emerald-400' : 'text-slate-400'}`}>
+ <div className={`font-mono text-xs font-semibold ${isUp ? 'text-rose-500 dark:text-rose-400' : isDown ? 'text-emerald-600 dark:text-emerald-400' : 'text-slate-400'}`}>
  {isUp ? `▲ +${Number(priceDiff.toFixed(2))} (+${item.dayChangePct.toFixed(2)}%)` : isDown ? `▼ ${Number(priceDiff.toFixed(2))} (${item.dayChangePct.toFixed(2)}%)` : `0 (0.00%)`}
  </div>
  </div>
@@ -1670,20 +1774,20 @@
 
  <div className="grid grid-cols-4 gap-1.5 mt-3 pt-3 border-t border-slate-100 dark:border-iosLine text-center">
  <div className="bg-slate-50 dark:bg-slate-900/70 rounded-xl py-1.5 px-1">
- <div className="text-[10px] text-slate-500 dark:text-slate-400">客觀總分</div>
- <div className="font-mono font-bold text-xs text-sky-600 dark:text-sky-300">{item.score.toFixed(0)}分</div>
+ <div className="text-[11px] text-slate-500 dark:text-slate-400">評價</div>
+ <div className="font-mono font-extrabold text-base text-sky-600 dark:text-sky-300 leading-tight">{item.score.toFixed(0)}</div>
  </div>
  <div className="bg-slate-50 dark:bg-slate-900/70 rounded-xl py-1.5 px-1">
- <div className="text-[10px] text-slate-500 dark:text-slate-400">{item.type === 'stock' ? '現/預估EPS' : '年配息/殖利率'}</div>
- <div className="font-mono font-bold text-[11px] text-emerald-500 dark:text-emerald-300">
+ <div className="text-[10.5px] text-slate-500 dark:text-slate-400">{item.type === 'stock' ? '現/預估EPS' : '年配息/殖利率'}</div>
+ <div className="font-mono font-bold text-xs text-emerald-500 dark:text-emerald-300">
  {item.type === 'stock'
  ? `${Number(item.currentEps).toFixed(1)}/${Number(item.estEpsOrDiv).toFixed(1)}`
  : `${Number(item.estEpsOrDiv).toFixed(2)}/${item.metricVal.toFixed(1)}%`}
  </div>
  </div>
  <div className="bg-slate-50 dark:bg-slate-900/70 rounded-xl py-1.5 px-1">
- <div className="text-[10px] text-slate-500 dark:text-slate-400">KDJ狀態</div>
- <div className={`font-bold text-[11px] leading-tight ${
+ <div className="text-[10.5px] text-slate-500 dark:text-slate-400">KDJ狀態</div>
+ <div className={`font-bold text-xs leading-tight ${
  item.kdjK <= 25 ? 'text-emerald-500' :
  item.kdjK >= 80 ? 'text-rose-500' :
  item.kdjK > item.kdjD ? 'text-sky-400' : 'text-amber-400'
@@ -1694,17 +1798,17 @@
  item.kdjK >= 80 ? '高檔過熱' :
  item.kdjK > item.kdjD ? '偏多向上' : '偏空向下'}
  </div>
- <div className="font-mono text-[8.5px] text-slate-400 tracking-tight">K{Math.round(item.kdjK)} D{Math.round(item.kdjD)} J{Math.round(item.kdjJ)}</div>
+ <div className="font-mono text-[9px] text-slate-400 tracking-tight">K{Math.round(item.kdjK)} D{Math.round(item.kdjD)} J{Math.round(item.kdjJ)}</div>
  </div>
  <div className="bg-slate-50 dark:bg-slate-900/70 rounded-xl py-1.5 px-1">
- <div className="text-[10px] text-slate-500 dark:text-slate-400">新聞情緒</div>
- <div className={`font-mono font-bold text-xs ${item.newsScore > 15 ? 'text-rose-500 dark:text-rose-400' : item.newsScore < -15 ? 'text-emerald-600 dark:text-emerald-400' : 'text-slate-400'}`}>
+ <div className="text-[10.5px] text-slate-500 dark:text-slate-400">新聞情緒</div>
+ <div className={`font-mono font-bold text-sm ${item.newsScore > 15 ? 'text-rose-500 dark:text-rose-400' : item.newsScore < -15 ? 'text-emerald-600 dark:text-emerald-400' : 'text-slate-400'}`}>
  {item.newsScore > 0 ? `+${item.newsScore}` : item.newsScore}
  </div>
  </div>
  </div>
 
- <div className="mt-2.5 flex items-center justify-between gap-2 text-[11px]">
+ <div className="mt-2.5 flex items-center justify-between gap-2 text-xs">
  <span className="text-slate-500 dark:text-slate-400 truncate">
  {item.actionLabel}
  </span>
@@ -1718,7 +1822,7 @@
  e.stopPropagation();
  openLogModal(item);
  }}
- className="px-2 py-0.5 rounded-lg bg-slate-100 dark:bg-iosElevated border border-slate-200 dark:border-iosLine text-[10px] font-bold text-sky-600 dark:text-sky-300 active:scale-95"
+ className="px-2 py-0.5 rounded-lg bg-slate-100 dark:bg-iosElevated border border-slate-200 dark:border-iosLine text-[11px] font-bold text-sky-600 dark:text-sky-300 active:scale-95"
  >
  + 記日誌
  </button>
