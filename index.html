@@ -7,7 +7,7 @@
  <meta name="apple-mobile-web-app-capable" content="yes" />
  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
  <meta name="apple-mobile-web-app-title" content="台股量化決策" />
- <title>台股與ETF量化庫存決策 App v5.17</title>
+ <title>台股與ETF量化庫存決策 App v5.18</title>
  <script src="https://cdn.tailwindcss.com"></script>
  <script crossorigin src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
  <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
@@ -125,7 +125,7 @@
  const { useState, useEffect, useMemo, useRef, useCallback } = React;
 
  const STORAGE_KEY = 'tw_quant_iphone_pwa_v2';
- const APP_VERSION = 'v5.17';
+ const APP_VERSION = 'v5.18';
  const DEFAULT_GAS_URL = 'https://script.google.com/macros/s/AKfycbyX61H_eb-_R3HIbTNktHpTNm9-uN4_K3IsQhty3XfDXXkKiHhBYObkx2ztTKkVwuiwgA/exec';
 
  const BUSINESS_LIGHTS = {
@@ -259,6 +259,8 @@
  fcfScore: typeof h.fcfScore === 'number' && !Number.isNaN(h.fcfScore) ? h.fcfScore : 2.5,
  yoyGrowth: typeof h.yoyGrowth === 'number' && !Number.isNaN(h.yoyGrowth) ? h.yoyGrowth : 0,
  bollingerPctB: typeof h.bollingerPctB === 'number' && !Number.isNaN(h.bollingerPctB) ? h.bollingerPctB : 0.4,
+ bollingerUpper: Number(h.bollingerUpper) > 0 ? Number(h.bollingerUpper) : 0,
+ bollingerLower: Number(h.bollingerLower) > 0 ? Number(h.bollingerLower) : 0,
  kdjK: typeof h.kdjK === 'number' && !Number.isNaN(h.kdjK) ? h.kdjK : 50,
  kdjD: typeof h.kdjD === 'number' && !Number.isNaN(h.kdjD) ? h.kdjD : 50,
  kdjJ: typeof h.kdjJ === 'number' && !Number.isNaN(h.kdjJ) ? h.kdjJ : 50,
@@ -291,6 +293,8 @@
  fcfScore: 5,
  yoyGrowth: 32.5,
  bollingerPctB: 0.42,
+ bollingerUpper: 0,
+ bollingerLower: 0,
  kdjK: 50,
  kdjD: 50,
  kdjJ: 50,
@@ -607,6 +611,10 @@
  const [theme, setTheme] = useState(() =>
  initGlobal.theme === 'light' ? 'light' : 'dark'
  );
+ const [fontScale, setFontScale] = useState(() => {
+ const v = Number(initGlobal.fontScale);
+ return !Number.isNaN(v) && v >= 0.9 && v <= 1.35 ? v : 1.08;
+ });
  const [portfolioViewMode, setPortfolioViewMode] = useState(() =>
  ['card', 'grid', 'list'].includes(initGlobal.portfolioViewMode) ? initGlobal.portfolioViewMode : 'card'
  );
@@ -655,6 +663,11 @@
  metaTheme.setAttribute('content', theme === 'dark' ? '#0c0b0a' : '#f8fafc');
  }
  }, [theme]);
+
+ useEffect(() => {
+ const clamped = Math.max(0.9, Math.min(1.35, Number(fontScale) || 1.08));
+ document.documentElement.style.fontSize = `${(16 * clamped).toFixed(2)}px`;
+ }, [fontScale]);
 
  const buildCurrentAccountSnapshot = useCallback(() => ({
  id: activeAccountId,
@@ -728,13 +741,14 @@
  businessLight,
  trackInterval,
  theme,
+ fontScale,
  portfolioViewMode,
  feeDiscount
  }
  })
  );
  } catch {}
- }, [activeAccountId, accountNames, buildCurrentAccountSnapshot, overheatDownscaleEnabled, scoreTierEnabled, marketInfo, weights, minScore, businessLight, trackInterval, theme, portfolioViewMode, feeDiscount]);
+ }, [activeAccountId, accountNames, buildCurrentAccountSnapshot, overheatDownscaleEnabled, scoreTierEnabled, marketInfo, weights, minScore, businessLight, trackInterval, theme, fontScale, portfolioViewMode, feeDiscount]);
 
  const triggerPriceTick = useCallback(
  async (manual = false) => {
@@ -804,6 +818,8 @@
  fcfScore: typeof row.fcfScore === 'number' ? row.fcfScore : (existing?.fcfScore ?? 2.5),
  yoyGrowth: typeof row.yoyGrowth === 'number' ? row.yoyGrowth : (existing?.yoyGrowth ?? 0),
  bollingerPctB: typeof row.bollingerPctB === 'number' ? row.bollingerPctB : (existing?.bollingerPctB ?? 0.4),
+ bollingerUpper: Number(row.bollingerUpper) > 0 ? Number(row.bollingerUpper) : (existing?.bollingerUpper ?? 0),
+ bollingerLower: Number(row.bollingerLower) > 0 ? Number(row.bollingerLower) : (existing?.bollingerLower ?? 0),
  kdjK: typeof row.kdjK === 'number' ? row.kdjK : (existing?.kdjK ?? 50),
  kdjD: typeof row.kdjD === 'number' ? row.kdjD : (existing?.kdjD ?? 50),
  kdjJ: typeof row.kdjJ === 'number' ? row.kdjJ : (existing?.kdjJ ?? 50),
@@ -1058,6 +1074,8 @@
  shares: safeShares,
  peakPrice,
  bollingerPctB: safePctB,
+ bollingerUpper: Number(h.bollingerUpper) > 0 ? Number(h.bollingerUpper) : 0,
+ bollingerLower: Number(h.bollingerLower) > 0 ? Number(h.bollingerLower) : 0,
  kdjK,
  kdjD,
  kdjJ,
@@ -1696,14 +1714,14 @@
  </td>
  <td className="px-2.5 py-2.5 text-right font-mono">
  <div className={`font-extrabold text-sm leading-tight ${isUp ? 'text-rose-500 dark:text-rose-400' : isDown ? 'text-emerald-600 dark:text-emerald-400' : 'text-slate-900 dark:text-white'}`}>
- ${item.price}
+ {item.price}
  </div>
  <div className={`text-[11px] font-bold leading-tight ${isUp ? 'text-rose-500 dark:text-rose-400' : isDown ? 'text-emerald-600 dark:text-emerald-400' : 'text-slate-400'}`}>
  {isUp ? `▲${item.dayChangePct.toFixed(2)}%` : isDown ? `▼${Math.abs(item.dayChangePct).toFixed(2)}%` : '0.00%'}
  </div>
  </td>
  <td className="px-2.5 py-2.5 text-center">
- <span className="font-mono font-extrabold text-base text-sky-600 dark:text-sky-300">{item.score.toFixed(0)}</span>
+ <span className="font-mono font-extrabold text-base text-amber-500 dark:text-yellow-400">{item.score.toFixed(0)}</span>
  </td>
  <td className="px-2.5 py-2.5 text-center">
  <div className={`text-xs font-bold leading-tight ${kdjColor}`}>{kdjLabel}</div>
@@ -1801,7 +1819,7 @@
  </div>
  <div className="text-right shrink-0">
  <div className={`font-mono font-extrabold text-base leading-tight ${isUp ? 'text-rose-500 dark:text-rose-400' : isDown ? 'text-emerald-600 dark:text-emerald-400' : 'text-slate-900 dark:text-white'}`}>
- ${item.price}
+ {item.price}
  </div>
  <div className={`font-mono text-[10.5px] font-bold leading-tight ${isUp ? 'text-rose-500 dark:text-rose-400' : isDown ? 'text-emerald-600 dark:text-emerald-400' : 'text-slate-400'}`}>
  {isUp ? `▲${item.dayChangePct.toFixed(1)}%` : isDown ? `▼${Math.abs(item.dayChangePct).toFixed(1)}%` : '0.0%'}
@@ -1812,7 +1830,7 @@
  <div className="grid grid-cols-3 gap-1 text-center pt-1.5 border-t border-slate-100 dark:border-iosLine">
  <div className="bg-slate-50 dark:bg-slate-900/70 rounded-lg py-1 px-0.5">
  <div className="text-[9.5px] text-slate-500 dark:text-slate-400">評價</div>
- <div className="font-mono font-extrabold text-sm text-sky-600 dark:text-sky-300 leading-tight">{item.score.toFixed(0)}</div>
+ <div className="font-mono font-extrabold text-sm text-amber-500 dark:text-yellow-400 leading-tight">{item.score.toFixed(0)}</div>
  </div>
  <div className="bg-slate-50 dark:bg-slate-900/70 rounded-lg py-1 px-0.5">
  <div className="text-[9.5px] text-slate-500 dark:text-slate-400">布林%B</div>
@@ -1891,7 +1909,7 @@
 
  <div className="text-right shrink-0">
  <div className={`font-mono font-extrabold text-xl leading-tight ${isUp ? 'text-rose-500 dark:text-rose-400' : isDown ? 'text-emerald-600 dark:text-emerald-400' : 'text-slate-900 dark:text-white'}`}>
- ${item.price}
+ {item.price}
  </div>
  <div className={`font-mono text-xs font-semibold ${isUp ? 'text-rose-500 dark:text-rose-400' : isDown ? 'text-emerald-600 dark:text-emerald-400' : 'text-slate-400'}`}>
  {isUp ? `▲ +${Number(priceDiff.toFixed(2))} (+${item.dayChangePct.toFixed(2)}%)` : isDown ? `▼ ${Number(priceDiff.toFixed(2))} (${item.dayChangePct.toFixed(2)}%)` : `0 (0.00%)`}
@@ -1902,7 +1920,7 @@
  <div className="grid grid-cols-4 gap-1.5 mt-3 pt-3 border-t border-slate-100 dark:border-iosLine text-center">
  <div className="bg-slate-50 dark:bg-slate-900/70 rounded-xl py-1.5 px-1">
  <div className="text-[11px] text-slate-500 dark:text-slate-400">評價</div>
- <div className="font-mono font-extrabold text-base text-sky-600 dark:text-sky-300 leading-tight">{item.score.toFixed(0)}</div>
+ <div className="font-mono font-extrabold text-base text-amber-500 dark:text-yellow-400 leading-tight">{item.score.toFixed(0)}</div>
  </div>
  <div className="bg-slate-50 dark:bg-slate-900/70 rounded-xl py-1.5 px-1">
  <div className="text-[10.5px] text-slate-500 dark:text-slate-400">{item.type === 'stock' ? '現/預估EPS' : '年配息/殖利率'}</div>
@@ -2667,6 +2685,14 @@
  <button type="button" onClick={() => setTheme('dark')} className={`min-h-[40px] rounded-xl text-xs font-bold border ${theme === 'dark' ? 'bg-blue-600 text-white border-blue-400' : 'bg-slate-100 dark:bg-slate-900 border-iosLine'}`}>ð 深色</button>
  <button type="button" onClick={() => setTheme('light')} className={`min-h-[40px] rounded-xl text-xs font-bold border ${theme === 'light' ? 'bg-blue-600 text-white border-blue-400' : 'bg-slate-100 dark:bg-slate-900 border-iosLine'}`}>☀️ 白色</button>
  </div>
+ <div className="flex items-center justify-between pt-2 border-t border-slate-200 dark:border-iosLine">
+ <span className="text-xs font-bold text-slate-700 dark:text-slate-200">介面字級縮放</span>
+ <div className="flex items-center gap-1.5">
+ <button type="button" onClick={() => setFontScale((s) => Number(Math.max(0.9, s - 0.05).toFixed(2)))} className="min-w-[38px] min-h-[34px] rounded-lg bg-slate-100 dark:bg-slate-900 border border-iosLine text-xs font-bold">A-</button>
+ <span className="font-mono text-xs font-bold text-amber-500 dark:text-yellow-400 w-12 text-center">{Math.round(fontScale * 100)}%</span>
+ <button type="button" onClick={() => setFontScale((s) => Number(Math.min(1.35, s + 0.05).toFixed(2)))} className="min-w-[38px] min-h-[34px] rounded-lg bg-slate-100 dark:bg-slate-900 border border-iosLine text-xs font-bold">A+</button>
+ </div>
+ </div>
  <div className="grid grid-cols-4 gap-2">
  {[{ v: 0, l: '手動' }, { v: 15, l: '15秒' }, { v: 30, l: '30秒' }, { v: 60, l: '60秒' }].map((o) => (
  <button key={o.v} type="button" onClick={() => { setTrackInterval(o.v); setCountdown(o.v); }} className={`min-h-[40px] rounded-xl font-mono text-xs font-bold border ${trackInterval === o.v ? 'bg-blue-600 text-white border-blue-400' : 'bg-slate-100 dark:bg-slate-900 border-iosLine'}`}>{o.l}</button>
@@ -3059,7 +3085,7 @@
  <span className="font-bold text-slate-700 dark:text-slate-200">• 股價位階：</span>
  <span className={bollColor}>{bollText}</span>
  <span className="block pl-2.5 text-[10px] text-slate-500 dark:text-slate-400 font-mono">
- 位於近 20 日價格區間 {pctBPct}%（布林%B・{fmtPts(bollPts)}分）
+ 位於布林通道區間 {pctBPct}%{editingItem.bollingerUpper > 0 && editingItem.bollingerLower > 0 ? `（下軌 ${editingItem.bollingerLower} / 上軌 ${editingItem.bollingerUpper}）` : ""}・{fmtPts(bollPts)}分
  </span>
  </div>
  <div>
@@ -3080,7 +3106,7 @@
  <span className="font-bold text-slate-700 dark:text-slate-200">• 關鍵價位：</span>
  <span className={srColor}>{srText}</span>
  <span className="block pl-2.5 text-[10px] text-slate-500 dark:text-slate-400 font-mono">
- {sup > 0 && res > 0 ? `支撐 $${sup}（防守價）／壓力 $${res}（關卡價）・${fmtPts(srPts)}分` : `${sr}（${fmtPts(srPts)}分）`}
+ {sup > 0 && res > 0 ? `支撐 ${sup}（防守價）／壓力 ${res}（關卡價）・${fmtPts(srPts)}分` : `${sr}（${fmtPts(srPts)}分）`}
  </span>
  </div>
  </div>
