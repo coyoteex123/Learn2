@@ -7,7 +7,7 @@
  <meta name="apple-mobile-web-app-capable" content="yes" />
  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
  <meta name="apple-mobile-web-app-title" content="台股量化決策" />
- <title>台股與ETF量化庫存決策 App v5.20</title>
+ <title>台股與ETF量化庫存決策 App v5.21</title>
  <script src="https://cdn.tailwindcss.com"></script>
  <script crossorigin src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
  <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
@@ -177,7 +177,7 @@
  const { useState, useEffect, useMemo, useRef, useCallback } = React;
 
  const STORAGE_KEY = 'tw_quant_iphone_pwa_v2';
- const APP_VERSION = 'v5.20';
+ const APP_VERSION = 'v5.21';
  const DEFAULT_GAS_URL = 'https://script.google.com/macros/s/AKfycbyX61H_eb-_R3HIbTNktHpTNm9-uN4_K3IsQhty3XfDXXkKiHhBYObkx2ztTKkVwuiwgA/exec';
 
  const BUSINESS_LIGHTS = {
@@ -304,9 +304,9 @@
  peakPrice: Math.max(p, prevPeak),
  shares: Number(h.shares) >= 0 ? Number(h.shares) : 0,
  targetPct: Number(h.targetPct) >= 0 ? Number(h.targetPct) : 10,
- currentEps: Number(h.currentEps) > 0 ? Number(h.currentEps) : (Number(h.estEpsOrDiv) > 0 ? Number(h.estEpsOrDiv) : 5),
- estEpsOrDiv: Number(h.estEpsOrDiv) > 0 ? Number(h.estEpsOrDiv) : 5,
- fairPeOrYield: Number(h.fairPeOrYield) > 0 ? Number(h.fairPeOrYield) : 15,
+ currentEps: Number(h.currentEps) > 0 ? Number(h.currentEps) : 0,
+ estEpsOrDiv: Number(h.estEpsOrDiv) > 0 ? Number(h.estEpsOrDiv) : 0,
+ fairPeOrYield: Number(h.fairPeOrYield) > 0 ? Number(h.fairPeOrYield) : 0,
  fairPeSource: String(h.fairPeSource || ''),
  fcfScore: typeof h.fcfScore === 'number' && !Number.isNaN(h.fcfScore) ? h.fcfScore : 2.5,
  yoyGrowth: typeof h.yoyGrowth === 'number' && !Number.isNaN(h.yoyGrowth) ? h.yoyGrowth : 0,
@@ -681,6 +681,7 @@
  const [flashMap, setFlashMap] = useState({});
 
  const [editingId, setEditingId] = useState(null);
+ const [positionEditId, setPositionEditId] = useState(null);
  const [showAddModal, setShowAddModal] = useState(false);
  const [toast, setToast] = useState(null);
  const [copiedOrders, setCopiedOrders] = useState(false);
@@ -759,6 +760,7 @@
  setGasVersion(target.gasVersion || '未知');
  setLastUpdatedTime(target.lastUpdatedTime || '');
  setEditingId(null);
+ setPositionEditId(null);
  setShowAddModal(false);
  setShowLogModal(false);
  setFlashMap({});
@@ -853,8 +855,8 @@
  if (nextPrice > existing.price) nextFlash[existing.id] = 'up';
  else if (nextPrice < existing.price) nextFlash[existing.id] = 'down';
  }
- const curEps = Number(row.currentEps) > 0 ? Number(row.currentEps) : (existing?.currentEps ?? preset?.currentEps ?? (code.startsWith('00') ? 1.5 : 6));
- const estEps = Number(row.estEpsOrDiv) > 0 ? Number(row.estEpsOrDiv) : (existing?.estEpsOrDiv ?? preset?.estEpsOrDiv ?? curEps);
+ const curEps = Number(row.currentEps) > 0 ? Number(row.currentEps) : 0;
+ const estEps = Number(row.estEpsOrDiv) > 0 ? Number(row.estEpsOrDiv) : 0;
  return {
  id: existing?.id || `h-${code}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
  ticker: code,
@@ -866,7 +868,7 @@
  peakPrice: nextPeak,
  currentEps: curEps,
  estEpsOrDiv: estEps,
- fairPeOrYield: Number(row.fairPeOrYield) > 0 ? Number(row.fairPeOrYield) : (existing?.fairPeOrYield ?? preset?.fairPeOrYield ?? (code.startsWith('00') ? 5 : 16)),
+ fairPeOrYield: Number(row.fairPeOrYield) > 0 ? Number(row.fairPeOrYield) : 0,
  fairPeSource: row.fairPeSource || existing?.fairPeSource || '',
  fcfScore: typeof row.fcfScore === 'number' ? row.fcfScore : (existing?.fcfScore ?? 2.5),
  yoyGrowth: typeof row.yoyGrowth === 'number' ? row.yoyGrowth : (existing?.yoyGrowth ?? 0),
@@ -975,16 +977,27 @@
 
  let metricVal = 0;
  let safetyMarginPct = 0;
+ let hasValuationData = false;
  if (h.type === 'stock') {
- const safeEstEps = h.estEpsOrDiv > 0 ? h.estEpsOrDiv : (h.currentEps > 0 ? h.currentEps : 1);
- metricVal = safePrice / safeEstEps;
- const safeFairPe = h.fairPeOrYield > 0 ? h.fairPeOrYield : 20;
- safetyMarginPct = ((safeFairPe - metricVal) / safeFairPe) * 100;
+ const rawEstEps = Number(h.estEpsOrDiv) > 0 ? Number(h.estEpsOrDiv) : (Number(h.currentEps) > 0 ? Number(h.currentEps) : 0);
+ const rawFairPe = Number(h.fairPeOrYield) > 0 ? Number(h.fairPeOrYield) : 0;
+ if (rawEstEps > 0 && rawFairPe > 0) {
+ metricVal = safePrice / rawEstEps;
+ safetyMarginPct = ((rawFairPe - metricVal) / rawFairPe) * 100;
+ hasValuationData = true;
+ } else if (rawEstEps > 0) {
+ metricVal = safePrice / rawEstEps;
+ }
  } else {
- const safeDiv = h.estEpsOrDiv > 0 ? h.estEpsOrDiv : 0;
- metricVal = safePrice > 0 ? (safeDiv / safePrice) * 100 : 0;
- const safeTargetYield = h.fairPeOrYield > 0 ? h.fairPeOrYield : 5;
- safetyMarginPct = ((metricVal - safeTargetYield) / safeTargetYield) * 100;
+ const rawDiv = Number(h.estEpsOrDiv) > 0 ? Number(h.estEpsOrDiv) : 0;
+ const rawTargetYield = Number(h.fairPeOrYield) > 0 ? Number(h.fairPeOrYield) : 0;
+ if (rawDiv > 0 && safePrice > 0) {
+ metricVal = (rawDiv / safePrice) * 100;
+ if (rawTargetYield > 0) {
+ safetyMarginPct = ((metricVal - rawTargetYield) / rawTargetYield) * 100;
+ hasValuationData = true;
+ }
+ }
  }
  const valScore = Math.max(0, Math.min(100, 50 + safetyMarginPct * 1.5));
  const fcfNorm = Math.max(0, Math.min(100, (h.fcfScore ?? 2.5) * 20));
@@ -1145,13 +1158,14 @@
  dayChangePct,
  metricVal,
  safetyMarginPct,
+ hasValuationData,
  fairPrice: h.type === 'stock'
- ? (h.estEpsOrDiv > 0 ? h.estEpsOrDiv : (h.currentEps > 0 ? h.currentEps : 1)) * (h.fairPeOrYield > 0 ? h.fairPeOrYield : 20)
- : (h.fairPeOrYield > 0 ? (h.estEpsOrDiv / (h.fairPeOrYield / 100)) : 0),
+ ? (Number(h.estEpsOrDiv) > 0 && Number(h.fairPeOrYield) > 0 ? Number(h.estEpsOrDiv) * Number(h.fairPeOrYield) : 0)
+ : (Number(h.estEpsOrDiv) > 0 && Number(h.fairPeOrYield) > 0 ? (Number(h.estEpsOrDiv) / (Number(h.fairPeOrYield) / 100)) : 0),
  upsidePct: (() => {
  const fp = h.type === 'stock'
- ? (h.estEpsOrDiv > 0 ? h.estEpsOrDiv : (h.currentEps > 0 ? h.currentEps : 1)) * (h.fairPeOrYield > 0 ? h.fairPeOrYield : 20)
- : (h.fairPeOrYield > 0 ? (h.estEpsOrDiv / (h.fairPeOrYield / 100)) : 0);
+ ? (Number(h.estEpsOrDiv) > 0 && Number(h.fairPeOrYield) > 0 ? Number(h.estEpsOrDiv) * Number(h.fairPeOrYield) : 0)
+ : (Number(h.estEpsOrDiv) > 0 && Number(h.fairPeOrYield) > 0 ? (Number(h.estEpsOrDiv) / (Number(h.fairPeOrYield) / 100)) : 0);
  return safePrice > 0 && fp > 0 ? ((fp - safePrice) / safePrice) * 100 : 0;
  })(),
  score,
@@ -1457,6 +1471,10 @@
  () => analyzed.items.find((i) => i.id === editingId) || null,
  [analyzed.items, editingId]
  );
+ const positionEditItem = useMemo(
+ () => analyzed.items.find((i) => i.id === positionEditId) || null,
+ [analyzed.items, positionEditId]
+ );
 
  const updateHoldingField = (id, field, value) => {
  setHoldings((prev) => {
@@ -1507,12 +1525,12 @@
  price: preset?.price ?? 100,
  prevClose: preset?.prevClose ?? 100,
  peakPrice: preset?.price ?? 100,
- currentEps: preset?.currentEps ?? (rawCode.startsWith('00') ? 5 : 6),
- estEpsOrDiv: preset?.estEpsOrDiv ?? (rawCode.startsWith('00') ? 5 : 6),
- fairPeOrYield: preset?.fairPeOrYield ?? (rawCode.startsWith('00') ? 5 : 16),
+ currentEps: 0,
+ estEpsOrDiv: 0,
+ fairPeOrYield: 0,
  fairPeSource: '',
- fcfScore: preset?.fcfScore ?? 4,
- yoyGrowth: preset?.yoyGrowth ?? 15,
+ fcfScore: 2.5,
+ yoyGrowth: 0,
  bollingerPctB: preset?.bollingerPctB ?? 0.4,
  kdjK: 50,
  kdjD: 50,
@@ -1788,8 +1806,8 @@
  </td>
  <td className="px-2.5 py-2.5 text-center font-mono text-xs font-bold text-emerald-500 dark:text-emerald-300">
  {item.type === 'stock'
- ? `${Number(item.currentEps).toFixed(1)}/${Number(item.estEpsOrDiv).toFixed(1)}`
- : `${Number(item.estEpsOrDiv).toFixed(2)}/${item.metricVal.toFixed(1)}%`}
+ ? `${Number(item.currentEps) > 0 ? Number(item.currentEps).toFixed(1) : '--'}/${Number(item.estEpsOrDiv) > 0 ? Number(item.estEpsOrDiv).toFixed(1) : '--'}`
+ : (Number(item.estEpsOrDiv) > 0 ? `${Number(item.estEpsOrDiv).toFixed(2)}/${item.metricVal.toFixed(1)}%` : '無配息')}
  </td>
  <td className={`px-2.5 py-2.5 text-center font-mono text-xs font-bold ${item.newsScore > 15 ? 'text-rose-500 dark:text-rose-400' : item.newsScore < -15 ? 'text-emerald-600 dark:text-emerald-400' : 'text-slate-400'}`}>
  {item.newsScore > 0 ? `+${item.newsScore}` : item.newsScore}
@@ -1981,8 +1999,8 @@
  <div className="text-[10.5px] text-slate-500 dark:text-slate-400">{item.type === 'stock' ? '現/預估EPS' : '年配息/殖利率'}</div>
  <div className="font-mono font-bold text-xs text-emerald-500 dark:text-emerald-300">
  {item.type === 'stock'
- ? `${Number(item.currentEps).toFixed(1)}/${Number(item.estEpsOrDiv).toFixed(1)}`
- : `${Number(item.estEpsOrDiv).toFixed(2)}/${item.metricVal.toFixed(1)}%`}
+ ? `${Number(item.currentEps) > 0 ? Number(item.currentEps).toFixed(1) : '--'}/${Number(item.estEpsOrDiv) > 0 ? Number(item.estEpsOrDiv).toFixed(1) : '--'}`
+ : (Number(item.estEpsOrDiv) > 0 ? `${Number(item.estEpsOrDiv).toFixed(2)}/${item.metricVal.toFixed(1)}%` : '無配息')}
  </div>
  </div>
  <div className="bg-slate-50 dark:bg-slate-900/70 rounded-xl py-1.5 px-1">
@@ -2926,6 +2944,17 @@
  <button
  type="button"
  onClick={() => {
+ const targetId = editingItem.id;
+ setEditingId(null);
+ setPositionEditId(targetId);
+ }}
+ className="min-h-[38px] px-3 rounded-xl bg-indigo-500/20 border border-indigo-400/35 text-xs font-bold text-indigo-400 dark:text-indigo-300 shrink-0"
+ >
+ 編輯
+ </button>
+ <button
+ type="button"
+ onClick={() => {
  const target = editingItem;
  setEditingId(null);
  openLogModal(target);
@@ -2952,33 +2981,40 @@
 
  <div className="flex items-center justify-between p-2 rounded-xl bg-slate-50 dark:bg-slate-900/80 border border-iosLine">
  <span className="font-bold text-slate-600 dark:text-slate-300">部位定位</span>
- <div className="grid grid-cols-2 gap-1">
- <button type="button" onClick={() => updateHoldingField(editingItem.id, 'role', 'core')} className={`px-2.5 py-1 rounded-lg font-bold transition ${editingItem.role === 'core' ? 'bg-indigo-600 text-white' : 'bg-slate-200 dark:bg-slate-800 text-slate-500'}`}>核心</button>
- <button type="button" onClick={() => updateHoldingField(editingItem.id, 'role', 'satellite')} className={`px-2.5 py-1 rounded-lg font-bold transition ${editingItem.role === 'satellite' ? 'bg-amber-500 text-slate-950' : 'bg-slate-200 dark:bg-slate-800 text-slate-500'}`}>衛星</button>
- </div>
+ <span className={`px-2.5 py-0.5 rounded-lg text-[10.5px] font-bold ${editingItem.role === 'core' ? 'bg-indigo-600/25 text-indigo-300 border border-indigo-500/40' : 'bg-amber-500/25 text-amber-300 border border-amber-500/40'}`}>
+ {editingItem.role === 'core' ? '核心' : '衛星'}
+ </span>
  </div>
 
  <div className="grid grid-cols-2 gap-2">
- <label className="space-y-0.5">
- <span className="text-[10px] text-slate-500">持有股數</span>
- <input type="number" step="100" min="0" value={editingItem.shares} onChange={(e) => updateHoldingField(editingItem.id, 'shares', Math.max(0, Number(e.target.value)))} className="w-full h-9 px-2.5 rounded-lg bg-slate-100 dark:bg-slate-900 border border-iosLine font-mono font-bold text-xs" />
- </label>
- <label className="space-y-0.5">
- <span className="text-[10px] text-slate-500">目標配置 %</span>
- <input type="number" step="1" min="0" max="100" value={editingItem.targetPct} onChange={(e) => updateHoldingField(editingItem.id, 'targetPct', Math.max(0, Math.min(100, Number(e.target.value))))} className="w-full h-9 px-2.5 rounded-lg bg-slate-100 dark:bg-slate-900 border border-iosLine font-mono font-bold text-xs" />
- </label>
- <label className="space-y-0.5">
- <span className="text-[10px] text-slate-500">{editingItem.type === 'stock' ? '預估 EPS (元)' : '近一年累積配息 (元)'}</span>
- <input type="number" step="0.01" min="0" value={editingItem.estEpsOrDiv} onChange={(e) => updateHoldingField(editingItem.id, 'estEpsOrDiv', Math.max(0, Number(e.target.value)))} className="w-full h-9 px-2.5 rounded-lg bg-slate-100 dark:bg-slate-900 border border-iosLine font-mono font-bold text-xs text-emerald-400" />
- </label>
- <label className="space-y-0.5">
- <span className="text-[10px] text-slate-500">
+ <div className="space-y-0.5">
+ <div className="text-[10px] text-slate-500">持有股數（請點上方編輯）</div>
+ <div className="w-full h-9 px-2.5 rounded-lg bg-slate-100/70 dark:bg-slate-900/60 border border-iosLine/80 font-mono font-bold text-xs flex items-center text-slate-800 dark:text-slate-200">
+ {Number(editingItem.shares).toLocaleString()}
+ </div>
+ </div>
+ <div className="space-y-0.5">
+ <div className="text-[10px] text-slate-500">目標配置 %（請點上方編輯）</div>
+ <div className="w-full h-9 px-2.5 rounded-lg bg-slate-100/70 dark:bg-slate-900/60 border border-iosLine/80 font-mono font-bold text-xs flex items-center text-slate-800 dark:text-slate-200">
+ {Number(editingItem.targetPct)}%
+ </div>
+ </div>
+ <div className="space-y-0.5">
+ <div className="text-[10px] text-slate-500">{editingItem.type === 'stock' ? '預估 EPS (元) ・網路抓取' : '近一年累積配息 (元) ・網路抓取'}</div>
+ <div className="w-full h-9 px-2.5 rounded-lg bg-slate-100/70 dark:bg-slate-900/60 border border-iosLine/80 font-mono font-bold text-xs flex items-center text-emerald-400">
+ {Number(editingItem.estEpsOrDiv) > 0 ? Number(editingItem.estEpsOrDiv).toFixed(2) : (editingItem.type === 'stock' ? '無資料' : '無配息')}
+ </div>
+ </div>
+ <div className="space-y-0.5">
+ <div className="text-[10px] text-slate-500 truncate">
  {editingItem.type === 'stock'
- ? `合理本益比 (倍)${editingItem.fairPeSource ? `・${editingItem.fairPeSource}` : ''}`
- : '目標殖利率 (%)'}
- </span>
- <input type="number" step="0.5" min="0.5" value={editingItem.fairPeOrYield} onChange={(e) => updateHoldingField(editingItem.id, 'fairPeOrYield', Math.max(0.5, Number(e.target.value)))} className="w-full h-9 px-2.5 rounded-lg bg-slate-100 dark:bg-slate-900 border border-iosLine font-mono font-bold text-xs text-sky-400" />
- </label>
+ ? `合理本益比 (倍) ・網路抓取${editingItem.fairPeSource ? `(${editingItem.fairPeSource})` : ''}`
+ : '目標殖利率 (%) ・網路抓取'}
+ </div>
+ <div className="w-full h-9 px-2.5 rounded-lg bg-slate-100/70 dark:bg-slate-900/60 border border-iosLine/80 font-mono font-bold text-xs flex items-center text-sky-400">
+ {Number(editingItem.fairPeOrYield) > 0 ? Number(editingItem.fairPeOrYield) : '無資料'}
+ </div>
+ </div>
  </div>
 
  <div className="space-y-1.5 pt-1 border-t border-iosLine text-[10.5px] leading-snug">
@@ -3054,16 +3090,24 @@
  );
  }
 
+ const hasDiv = Number(editingItem.estEpsOrDiv) > 0;
+ const hasTargetYield = Number(editingItem.fairPeOrYield) > 0;
  const yieldDiff = editingItem.metricVal - editingItem.fairPeOrYield;
  return (
  <div className="space-y-1 text-[10.5px] text-slate-600 dark:text-slate-300 leading-relaxed">
  <div>
  <span className="font-bold text-slate-700 dark:text-slate-200">• 領息划算度：</span>
- 目前殖利率 <span className={`font-mono font-bold ${yieldDiff >= 0 ? 'text-emerald-500' : 'text-amber-500'}`}>{editingItem.metricVal.toFixed(2)}%</span>（目標 {editingItem.fairPeOrYield}%）— {yieldDiff >= 0 ? '高於目標，領息較划算' : '低於目標，股價偏高、息率較薄'}
+ {!hasDiv ? (
+ <span className="text-slate-400">網路資料顯示近一年無配息紀錄（或尚未除息／抓無資料），不計算假殖利率</span>
+ ) : hasTargetYield ? (
+ <>目前殖利率 <span className={`font-mono font-bold ${yieldDiff >= 0 ? 'text-emerald-500' : 'text-amber-500'}`}>{editingItem.metricVal.toFixed(2)}%</span>（目標 {editingItem.fairPeOrYield}%）— {yieldDiff >= 0 ? '高於目標，領息較划算' : '低於目標，股價偏高、息率較薄'}</>
+ ) : (
+ <>目前殖利率 <span className="font-mono font-bold text-sky-400">{editingItem.metricVal.toFixed(2)}%</span>（無目標殖利率資料）</>
+ )}
  </div>
  <div>
  <span className="font-bold text-slate-700 dark:text-slate-200">• 備註：</span>
- ETF 以配息率與成分股表現為主，不套用本益比目標價判斷
+ ETF 以配息率與成分股表現為主，所有數值皆由網路抓取，不可手動修改
  </div>
  </div>
  );
@@ -3325,6 +3369,42 @@
  從庫存中移除此標的
  </button>
  </div>
+ </div>
+ </div>
+ )}
+
+ {/* Modal: 獨立編輯部位（股數 / 目標% / 核心衛星定位） */}
+ {positionEditItem && (
+ <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-xs flex items-center justify-center p-4" onClick={() => setPositionEditId(null)}>
+ <div className="w-full max-w-sm bg-white dark:bg-iosCard border border-slate-200 dark:border-iosLine rounded-2xl p-4 space-y-3 shadow-2xl" onClick={(e) => e.stopPropagation()}>
+ <div className="flex items-center justify-between">
+ <div>
+ <h3 className="text-sm font-extrabold text-slate-900 dark:text-white">編輯部位：{positionEditItem.ticker} {positionEditItem.name}</h3>
+ <p className="text-[10px] text-slate-500 dark:text-slate-400">僅修改個人部位設定，財報/配息數據由網路抓取不可更改</p>
+ </div>
+ <button type="button" onClick={() => setPositionEditId(null)} className="w-8 h-8 rounded-xl bg-slate-200 dark:bg-slate-800 font-bold text-xs flex items-center justify-center">✕</button>
+ </div>
+
+ <div className="flex items-center justify-between p-2.5 rounded-xl bg-slate-50 dark:bg-slate-900/80 border border-iosLine text-xs">
+ <span className="font-bold text-slate-600 dark:text-slate-300">部位定位</span>
+ <div className="grid grid-cols-2 gap-1.5">
+ <button type="button" onClick={() => updateHoldingField(positionEditItem.id, 'role', 'core')} className={`px-3 py-1.5 rounded-lg font-bold transition ${positionEditItem.role === 'core' ? 'bg-indigo-600 text-white' : 'bg-slate-200 dark:bg-slate-800 text-slate-500'}`}>核心</button>
+ <button type="button" onClick={() => updateHoldingField(positionEditItem.id, 'role', 'satellite')} className={`px-3 py-1.5 rounded-lg font-bold transition ${positionEditItem.role === 'satellite' ? 'bg-amber-500 text-slate-950' : 'bg-slate-200 dark:bg-slate-800 text-slate-500'}`}>衛星</button>
+ </div>
+ </div>
+
+ <div className="grid grid-cols-2 gap-2.5 text-xs">
+ <label className="space-y-1">
+ <span className="text-[10.5px] text-slate-500">持有股數</span>
+ <input type="number" step="100" min="0" value={positionEditItem.shares} onChange={(e) => updateHoldingField(positionEditItem.id, 'shares', Math.max(0, Number(e.target.value)))} className="w-full h-10 px-3 rounded-xl bg-slate-100 dark:bg-slate-900 border border-iosLine font-mono font-bold text-sm" />
+ </label>
+ <label className="space-y-1">
+ <span className="text-[10.5px] text-slate-500">目標配置 %</span>
+ <input type="number" step="1" min="0" max="100" value={positionEditItem.targetPct} onChange={(e) => updateHoldingField(positionEditItem.id, 'targetPct', Math.max(0, Math.min(100, Number(e.target.value))))} className="w-full h-10 px-3 rounded-xl bg-slate-100 dark:bg-slate-900 border border-iosLine font-mono font-bold text-sm" />
+ </label>
+ </div>
+
+ <button type="button" onClick={() => { const id = positionEditItem.id; setPositionEditId(null); setEditingId(id); showToast('已更新部位設定並同步'); }} className="w-full h-10 rounded-xl bg-blue-600 text-xs font-bold text-white">完成並返回詳情</button>
  </div>
  </div>
  )}
