@@ -7,7 +7,7 @@
  <meta name="apple-mobile-web-app-capable" content="yes" />
  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
  <meta name="apple-mobile-web-app-title" content="台股量化決策" />
- <title>台股與ETF量化庫存決策 App v5.19</title>
+ <title>台股與ETF量化庫存決策 App v5.20</title>
  <script src="https://cdn.tailwindcss.com"></script>
  <script crossorigin src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
  <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
@@ -19,7 +19,7 @@
  extend: {
  colors: {
  iosBg: '#000000',
- iosCard: '#121214',
+ iosCard: '#0f172a',
  iosElevated: '#1c1c1f',
  iosLine: '#2c2c30'
  },
@@ -55,10 +55,10 @@
  html.dark .bg-slate-950,
  html.dark .bg-slate-900\/95,
  html.dark .bg-slate-900\/90 {
- background-color: #121214;
+ background-color: #0f172a;
  }
  html.dark .bg-slate-900 {
- background-color: #121214;
+ background-color: #0f172a;
  }
  html.dark .bg-slate-800,
  html.dark .bg-slate-800\/80,
@@ -120,7 +120,7 @@
  /* 全黑白灰高對比強化 */
  :root {
    --bg-main: #000000;
-   --bg-card: #121214;
+   --bg-card: #0f172a;
    --bg-elevated: #1c1c1f;
    --border-subtle: #2c2c30;
    --text-primary: #f5f5f7;
@@ -156,6 +156,18 @@
    border-top-color: var(--border-subtle) !important;
  }
  
+ 
+ /* 庫存框內背景統一套用 EPS 110.7 底色 (#0f172a 深藍) */
+ html.dark .bg-iosCard,
+ html.dark .dark\:bg-iosCard {
+   background-color: #0f172a !important;
+ }
+ html.dark .dark\:bg-slate-900\/70,
+ html.dark .dark\:bg-slate-900\/80,
+ html.dark .dark\:bg-slate-900\/90 {
+   background-color: #162033 !important;
+ }
+ 
  </style>
 </head>
 <body>
@@ -165,7 +177,7 @@
  const { useState, useEffect, useMemo, useRef, useCallback } = React;
 
  const STORAGE_KEY = 'tw_quant_iphone_pwa_v2';
- const APP_VERSION = 'v5.19';
+ const APP_VERSION = 'v5.20';
  const DEFAULT_GAS_URL = 'https://script.google.com/macros/s/AKfycbyX61H_eb-_R3HIbTNktHpTNm9-uN4_K3IsQhty3XfDXXkKiHhBYObkx2ztTKkVwuiwgA/exec';
 
  const BUSINESS_LIGHTS = {
