@@ -3,11 +3,11 @@
 <head>
  <meta charset="UTF-8" />
  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
- <meta name="theme-color" content="#0c0b0a" />
+ <meta name="theme-color" content="#000000" />
  <meta name="apple-mobile-web-app-capable" content="yes" />
  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
  <meta name="apple-mobile-web-app-title" content="台股量化決策" />
- <title>台股與ETF量化庫存決策 App v5.18</title>
+ <title>台股與ETF量化庫存決策 App v5.19</title>
  <script src="https://cdn.tailwindcss.com"></script>
  <script crossorigin src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
  <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
@@ -18,10 +18,10 @@
  theme: {
  extend: {
  colors: {
- iosBg: '#0c0b0a',
- iosCard: '#161412',
- iosElevated: '#211e1a',
- iosLine: 'rgba(214, 199, 174, 0.15)'
+ iosBg: '#000000',
+ iosCard: '#121214',
+ iosElevated: '#1c1c1f',
+ iosLine: '#2c2c30'
  },
  fontFamily: {
  sans: ['-apple-system', 'BlinkMacSystemFont', '"SF Pro TC"', '"PingFang TC"', '"Noto Sans TC"', '"Microsoft JhengHei"', 'sans-serif'],
@@ -45,8 +45,8 @@
  overflow-x: hidden;
  }
  html.dark, html.dark body {
- background-color: #0c0b0a;
- color: #f5f2eb;
+ background-color: #000000;
+ color: #f5f5f7;
  }
  html.dark .font-mono {
  font-variant-numeric: tabular-nums;
@@ -55,31 +55,31 @@
  html.dark .bg-slate-950,
  html.dark .bg-slate-900\/95,
  html.dark .bg-slate-900\/90 {
- background-color: #161412;
+ background-color: #121214;
  }
  html.dark .bg-slate-900 {
- background-color: #161412;
+ background-color: #121214;
  }
  html.dark .bg-slate-800,
  html.dark .bg-slate-800\/80,
  html.dark .bg-slate-800\/60 {
- background-color: #211e1a;
+ background-color: #1c1c1f;
  }
  html.dark .border-slate-800,
  html.dark .border-slate-700,
  html.dark .border-slate-700\/50,
  html.dark .border-slate-800\/80 {
- border-color: rgba(214, 199, 174, 0.14);
+ border-color: #2c2c30;
  }
  html.dark .text-slate-400 {
- color: #a89f91;
+ color: #b4b4bc;
  }
  html.dark .text-slate-500 {
- color: #7e766a;
+ color: #8e8e93;
  }
  html.dark .text-white,
  html.dark .text-slate-100 {
- color: #f7f3eb;
+ color: #f5f5f7;
  }
  html:not(.dark), html:not(.dark) body {
  background-color: #f8fafc;
@@ -113,9 +113,49 @@
  height: 4px;
  }
  ::-webkit-scrollbar-thumb {
- background: rgba(214, 199, 174, 0.22);
+ background: rgba(180, 180, 188, 0.28);
  border-radius: 999px;
  }
+ 
+ /* 全黑白灰高對比強化 */
+ :root {
+   --bg-main: #000000;
+   --bg-card: #121214;
+   --bg-elevated: #1c1c1f;
+   --border-subtle: #2c2c30;
+   --text-primary: #f5f5f7;
+   --text-secondary: #b4b4bc;
+   --text-muted: #8e8e93;
+   --accent-primary: #2f6bff;
+ }
+ html.dark, html.dark body {
+   background-color: var(--bg-main) !important;
+   color: var(--text-primary) !important;
+ }
+ html.dark .bg-iosBg {
+   background-color: var(--bg-main) !important;
+ }
+ html.dark .bg-iosBg\/95 {
+   background-color: rgba(0, 0, 0, 0.94) !important;
+ }
+ html.dark .bg-iosCard {
+   background-color: var(--bg-card) !important;
+ }
+ html.dark .bg-iosElevated {
+   background-color: var(--bg-elevated) !important;
+ }
+ html.dark .border-iosLine {
+   border-color: var(--border-subtle) !important;
+ }
+ html.dark .text-slate-300,
+ html.dark .text-slate-200 {
+   color: #d1d1d6;
+ }
+ html.dark nav {
+   background-color: rgba(12, 12, 14, 0.96) !important;
+   border-top-color: var(--border-subtle) !important;
+ }
+ 
  </style>
 </head>
 <body>
@@ -125,7 +165,7 @@
  const { useState, useEffect, useMemo, useRef, useCallback } = React;
 
  const STORAGE_KEY = 'tw_quant_iphone_pwa_v2';
- const APP_VERSION = 'v5.18';
+ const APP_VERSION = 'v5.19';
  const DEFAULT_GAS_URL = 'https://script.google.com/macros/s/AKfycbyX61H_eb-_R3HIbTNktHpTNm9-uN4_K3IsQhty3XfDXXkKiHhBYObkx2ztTKkVwuiwgA/exec';
 
  const BUSINESS_LIGHTS = {
@@ -260,6 +300,7 @@
  yoyGrowth: typeof h.yoyGrowth === 'number' && !Number.isNaN(h.yoyGrowth) ? h.yoyGrowth : 0,
  bollingerPctB: typeof h.bollingerPctB === 'number' && !Number.isNaN(h.bollingerPctB) ? h.bollingerPctB : 0.4,
  bollingerUpper: Number(h.bollingerUpper) > 0 ? Number(h.bollingerUpper) : 0,
+ bollingerMid: Number(h.bollingerMid) > 0 ? Number(h.bollingerMid) : 0,
  bollingerLower: Number(h.bollingerLower) > 0 ? Number(h.bollingerLower) : 0,
  kdjK: typeof h.kdjK === 'number' && !Number.isNaN(h.kdjK) ? h.kdjK : 50,
  kdjD: typeof h.kdjD === 'number' && !Number.isNaN(h.kdjD) ? h.kdjD : 50,
@@ -660,7 +701,7 @@
  else rootEl.classList.remove('dark');
  const metaTheme = document.querySelector('meta[name="theme-color"]');
  if (metaTheme) {
- metaTheme.setAttribute('content', theme === 'dark' ? '#0c0b0a' : '#f8fafc');
+ metaTheme.setAttribute('content', theme === 'dark' ? '#000000' : '#f8fafc');
  }
  }, [theme]);
 
@@ -819,6 +860,7 @@
  yoyGrowth: typeof row.yoyGrowth === 'number' ? row.yoyGrowth : (existing?.yoyGrowth ?? 0),
  bollingerPctB: typeof row.bollingerPctB === 'number' ? row.bollingerPctB : (existing?.bollingerPctB ?? 0.4),
  bollingerUpper: Number(row.bollingerUpper) > 0 ? Number(row.bollingerUpper) : (existing?.bollingerUpper ?? 0),
+ bollingerMid: Number(row.bollingerMid) > 0 ? Number(row.bollingerMid) : (existing?.bollingerMid ?? 0),
  bollingerLower: Number(row.bollingerLower) > 0 ? Number(row.bollingerLower) : (existing?.bollingerLower ?? 0),
  kdjK: typeof row.kdjK === 'number' ? row.kdjK : (existing?.kdjK ?? 50),
  kdjD: typeof row.kdjD === 'number' ? row.kdjD : (existing?.kdjD ?? 50),
@@ -1075,6 +1117,7 @@
  peakPrice,
  bollingerPctB: safePctB,
  bollingerUpper: Number(h.bollingerUpper) > 0 ? Number(h.bollingerUpper) : 0,
+ bollingerMid: Number(h.bollingerMid) > 0 ? Number(h.bollingerMid) : 0,
  bollingerLower: Number(h.bollingerLower) > 0 ? Number(h.bollingerLower) : 0,
  kdjK,
  kdjD,
@@ -1725,7 +1768,7 @@
  </td>
  <td className="px-2.5 py-2.5 text-center">
  <div className={`text-xs font-bold leading-tight ${kdjColor}`}>{kdjLabel}</div>
- <div className="font-mono text-[9.5px] text-slate-400">K{Math.round(item.kdjK)} D{Math.round(item.kdjD)} J{Math.round(item.kdjJ)}</div>
+ <div className="font-mono text-[10.5px] text-slate-300">K{Math.round(item.kdjK)} D{Math.round(item.kdjD)} J{Math.round(item.kdjJ)}</div>
  </td>
  <td className="px-2.5 py-2.5 text-center font-mono">
  <div className="text-xs font-bold text-indigo-500 dark:text-indigo-300">{Math.round(pctBPercent)}%</div>
@@ -3085,7 +3128,7 @@
  <span className="font-bold text-slate-700 dark:text-slate-200">• 股價位階：</span>
  <span className={bollColor}>{bollText}</span>
  <span className="block pl-2.5 text-[10px] text-slate-500 dark:text-slate-400 font-mono">
- 位於布林通道區間 {pctBPct}%{editingItem.bollingerUpper > 0 && editingItem.bollingerLower > 0 ? `（下軌 ${editingItem.bollingerLower} / 上軌 ${editingItem.bollingerUpper}）` : ""}・{fmtPts(bollPts)}分
+ 位於布林通道區間 {pctBPct}%{editingItem.bollingerUpper > 0 && editingItem.bollingerLower > 0 ? `（下軌 ${editingItem.bollingerLower}${editingItem.bollingerMid > 0 ? ` / 中軌 ${editingItem.bollingerMid}` : ''} / 上軌 ${editingItem.bollingerUpper}）` : ""}・{fmtPts(bollPts)}分
  </span>
  </div>
  <div>
