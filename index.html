@@ -1731,19 +1731,27 @@
  }
  };
  const res = await postToGas(sheetSourceUrl, payload);
- if (res && res.ok && res.result) {
+ const data = res?.result || res?.data || res;
+ const hasContent = data && (data.verdict || data.summary || data.bullPoint || data.strengths || data.riskPoint || data.risks);
+ const toText = (v) => Array.isArray(v) ? v.filter(Boolean).join('、') : String(v || '').trim();
+
+ if (res && res.ok && hasContent) {
+ const rawSummary = toText(data.summary);
+ const actionPlanText = toText(data.actionPlan);
  const entry = {
- verdict: String(res.result.verdict || '觀望續抱'),
- summary: String(res.result.summary || ''),
- bullPoint: String(res.result.bullPoint || ''),
- riskPoint: String(res.result.riskPoint || ''),
- model: String(res.result.model || 'Gemini'),
- updatedAt: String(res.result.updatedAt || new Date().toLocaleString('zh-TW', { hour12: false }))
+ verdict: toText(data.verdict) || '觀望續抱',
+ summary: actionPlanText && !rawSummary.includes(actionPlanText)
+ ? `${rawSummary}${rawSummary ? ' ' : ''}（策略：${actionPlanText}）`
+ : rawSummary,
+ bullPoint: toText(data.bullPoint || data.strengths),
+ riskPoint: toText(data.riskPoint || data.risks),
+ model: toText(data.model || res.model) || 'Gemini',
+ updatedAt: toText(data.updatedAt || res.updatedAt) || new Date().toLocaleString('zh-TW', { hour12: false })
  };
  setAiEvaluations((prev) => ({ ...prev, [code]: entry }));
  showToast(`✨ ${code} AI 評估完成`);
  } else {
- throw new Error(res?.error || '後端尚未部署 aiEval 模組');
+ throw new Error(res?.error || '後端回傳格式不符');
  }
  } catch (e) {
  showToast('AI 評估失敗：' + e.message);
