@@ -180,49 +180,49 @@
 
 /* FF 經典點陣對話框區塊 (v5.28) */
 .ff-advisor-bar {
-  display: flex;
-  align-items: center;
-  gap: 10px;
+ display: flex;
+ align-items: center;
+ gap: 10px;
 }
 .ff-avatar-wrap {
-  width: 52px;
-  height: 52px;
-  flex-shrink: 0;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  background: radial-gradient(circle, rgba(37, 99, 235, 0.28) 0%, transparent 70%);
+ width: 52px;
+ height: 52px;
+ flex-shrink: 0;
+ display: flex;
+ align-items: center;
+ justify-content: center;
+ background: radial-gradient(circle, rgba(37, 99, 235, 0.28) 0%, transparent 70%);
 }
 .ff-avatar-wrap svg {
-  width: 48px;
-  height: 48px;
-  image-rendering: pixelated;
-  shape-rendering: crispEdges;
+ width: 48px;
+ height: 48px;
+ image-rendering: pixelated;
+ shape-rendering: crispEdges;
 }
 .ff-dialog-box {
-  position: relative;
-  flex: 1;
-  min-width: 0;
-  background: linear-gradient(180deg, #1b3488 0%, #091540 100%);
-  border: 2px solid #e2e8f0;
-  box-shadow: 0 0 0 2px #0f172a, inset 0 0 0 1px rgba(255, 255, 255, 0.3);
-  border-radius: 6px;
-  padding: 8px 12px;
-  font-size: 12.5px;
-  line-height: 1.45;
-  color: #f8fafc;
+ position: relative;
+ flex: 1;
+ min-width: 0;
+ background: linear-gradient(180deg, #1b3488 0%, #091540 100%);
+ border: 2px solid #e2e8f0;
+ box-shadow: 0 0 0 2px #0f172a, inset 0 0 0 1px rgba(255, 255, 255, 0.3);
+ border-radius: 6px;
+ padding: 8px 12px;
+ font-size: 12.5px;
+ line-height: 1.45;
+ color: #f8fafc;
 }
 .ff-dialog-box::before {
-  content: "";
-  position: absolute;
-  left: -6px;
-  top: 50%;
-  transform: translateY(-50%) rotate(45deg);
-  width: 8px;
-  height: 8px;
-  background: #122463;
-  border-left: 2px solid #e2e8f0;
-  border-bottom: 2px solid #e2e8f0;
+ content: "";
+ position: absolute;
+ left: -6px;
+ top: 50%;
+ transform: translateY(-50%) rotate(45deg);
+ width: 8px;
+ height: 8px;
+ background: #122463;
+ border-left: 2px solid #e2e8f0;
+ border-bottom: 2px solid #e2e8f0;
 }
 </style>
 </head>
@@ -1704,6 +1704,8 @@
  name: item.name,
  type: item.type,
  role: item.role,
+ holdingWeightPct: Number((item.currentPct || 0).toFixed(1)),
+ targetPct: Number(item.targetPct || 0),
  price: item.price,
  fairPrice: item.fairPrice ? Math.round(item.fairPrice) : 0,
  safetyMarginPct: Number((item.safetyMarginPct || 0).toFixed(1)),
@@ -1721,9 +1723,7 @@
  supportLevel: Number(item.supportLevel || 0),
  resistanceLevel: Number(item.resistanceLevel || 0),
  newsScore: Number(item.newsScore || 0),
- newsTitle: item.newsTitle || '',
- score: Number((item.score || 0).toFixed(1)),
- actionLabel: item.actionLabel || ''
+ newsTitle: item.newsTitle || ''
  },
  market: {
  status: marketInfo?.status || 'neutral',
@@ -1732,24 +1732,25 @@
  };
  const res = await postToGas(sheetSourceUrl, payload);
  const data = res?.result || res?.data || res;
- const hasContent = data && (data.verdict || data.summary || data.bullPoint || data.strengths || data.riskPoint || data.risks);
+ const hasGates = data && (data.valueGate || data.timingGate || data.positionGate);
+ const hasLegacy = data && (data.verdict || data.summary || data.bullPoint || data.riskPoint);
  const toText = (v) => Array.isArray(v) ? v.filter(Boolean).join('、') : String(v || '').trim();
 
- if (res && res.ok && hasContent) {
- const rawSummary = toText(data.summary);
- const actionPlanText = toText(data.actionPlan);
+ if (res && res.ok && (hasGates || hasLegacy)) {
  const entry = {
  verdict: toText(data.verdict) || '觀望續抱',
- summary: actionPlanText && !rawSummary.includes(actionPlanText)
- ? `${rawSummary}${rawSummary ? ' ' : ''}（策略：${actionPlanText}）`
- : rawSummary,
- bullPoint: toText(data.bullPoint || data.strengths),
- riskPoint: toText(data.riskPoint || data.risks),
+ shortSummary: toText(data.shortSummary || data.summary),
+ valueGate: data.valueGate || null,
+ timingGate: data.timingGate || null,
+ positionGate: data.positionGate || null,
+ summary: toText(data.summary),
+ bullPoint: toText(data.bulls || data.bullPoint || data.strengths),
+ riskPoint: toText(data.risks || data.riskPoint),
  model: toText(data.model || res.model) || 'Gemini',
  updatedAt: toText(data.updatedAt || res.updatedAt) || new Date().toLocaleString('zh-TW', { hour12: false })
  };
  setAiEvaluations((prev) => ({ ...prev, [code]: entry }));
- showToast(`✨ ${code} AI 評估完成`);
+ showToast(`✨ ${code} 三閘門 AI 評估完成`);
  } else {
  throw new Error(res?.error || '後端回傳格式不符');
  }
@@ -1760,7 +1761,7 @@
  }
  }, [sheetSourceUrl, activeAccountId, businessLight, marketInfo, showToast]);
 
-  const editingItem = useMemo(
+ const editingItem = useMemo(
  () => analyzed.items.find((i) => i.id === editingId) || null,
  [analyzed.items, editingId]
  );
@@ -2389,7 +2390,7 @@
  mageMode = 'sell';
  const aiT = aiEvaluations[normalizeTicker(topT.ticker)];
  mageMsg = aiT ? (
- <><span className="inline-block px-1 py-0.2 mr-1 rounded bg-sky-400/25 border border-sky-300/40 text-[9.5px] font-bold text-sky-200">AI</span><strong>{topT.ticker} {aiT.verdict}</strong>：{aiT.summary}</>
+ <><span className="inline-block px-1 py-0.2 mr-1 rounded bg-sky-400/25 border border-sky-300/40 text-[9.5px] font-bold text-sky-200">AI</span><strong>{topT.ticker} {aiT.verdict}</strong>：{aiT.shortSummary || aiT.summary}</>
  ) : (
  <>警告！<strong>{topT.ticker} {topT.name}</strong> 觸發減碼／停利訊號，建議賣出 <strong>{formatLotsAndShares(topT.trimShares)}</strong>，先把獲利收進口袋！</>
  );
@@ -2400,7 +2401,7 @@
  mageMode = isWarm ? 'warm' : 'buy';
  const aiB = aiEvaluations[normalizeTicker(topB.ticker)];
  mageMsg = aiB ? (
- <><span className="inline-block px-1 py-0.2 mr-1 rounded bg-sky-400/25 border border-sky-300/40 text-[9.5px] font-bold text-sky-200">AI</span><strong>{topB.ticker} {aiB.verdict}</strong>：{aiB.summary}</>
+ <><span className="inline-block px-1 py-0.2 mr-1 rounded bg-sky-400/25 border border-sky-300/40 text-[9.5px] font-bold text-sky-200">AI</span><strong>{topB.ticker} {aiB.verdict}</strong>：{aiB.shortSummary || aiB.summary}</>
  ) : isWarm ? (
  <>施放降檔魔法！<strong>{topB.ticker} {topB.name}</strong> 略為偏熱（×{topB.overheatMultiplier}），建議先分批買進 <strong>{formatLotsAndShares(topB.buyShares)}</strong>。</>
  ) : (
@@ -3244,6 +3245,15 @@
 
  {activeTab === 'rules' && (
  <div className="space-y-3 pb-4">
+ <div className="rounded-2xl bg-white dark:bg-iosCard border border-sky-500/40 p-3.5 space-y-2">
+ <h2 className="text-sm font-bold text-sky-500 dark:text-sky-300">AI 去錨點化：三道獨立閘門（最終準則）</h2>
+ <div className="text-[11px] text-slate-600 dark:text-slate-300 space-y-1 leading-relaxed">
+ <div>• <strong>取消人為總分依賴：</strong>AI 評估僅接收客觀原始數據，不傳送加權總分與買賣標籤，避免調整權重改變真實價值判斷。</div>
+ <div>• <strong>1. 價值閘門（值不值得買）：</strong>只看現價 vs 合理價（安全邊際%）、EPS、FCF 現金流與營收 YoY。</div>
+ <div>• <strong>2. 時機閘門（急不急著出手）：</strong>只看布林 %B、KDJ、K 線型態與近 20 日支撐壓力價。</div>
+ <div>• <strong>3. 部位與總經（怎麼下單）：</strong>結合景氣燈號、持股比重與核心／衛星定位，指出價值與時機的矛盾點。</div>
+ </div>
+ </div>
  <div className="rounded-2xl bg-white dark:bg-iosCard border border-slate-200 dark:border-iosLine p-3.5 space-y-1.5">
  <h2 className="text-sm font-bold text-slate-900 dark:text-white">技術面評分條件（基準 50 分）</h2>
  <div className="text-[11px] text-slate-600 dark:text-slate-300 space-y-1 leading-relaxed font-mono">
@@ -3634,19 +3644,20 @@
  const aiCode = normalizeTicker(editingItem.ticker);
  const aiRes = aiEvaluations[aiCode];
  const aiBusy = Boolean(aiEvalLoadingMap[aiCode]);
- const verdictCls = !aiRes ? ''
- : aiRes.verdict.includes('買') || aiRes.verdict.includes('加碼') || aiRes.verdict.includes('低接')
- ? 'bg-emerald-500/20 text-emerald-400 border-emerald-500/40'
- : aiRes.verdict.includes('賣') || aiRes.verdict.includes('減碼') || aiRes.verdict.includes('停利')
- ? 'bg-rose-500/20 text-rose-400 border-rose-500/40'
- : 'bg-amber-500/20 text-amber-400 border-amber-500/40';
+ const getStatusCls = (st = '') => {
+ if (st.includes('便宜') || st.includes('低檔') || st.includes('積極')) return 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40';
+ if (st.includes('偏貴') || st.includes('高檔') || st.includes('過熱') || st.includes('減碼')) return 'bg-rose-500/20 text-rose-300 border-rose-500/40';
+ return 'bg-amber-500/20 text-amber-300 border-amber-500/40';
+ };
+ const hasThreeGates = aiRes && (aiRes.valueGate || aiRes.timingGate || aiRes.positionGate);
+
  return (
- <div className="p-2.5 rounded-xl bg-gradient-to-br from-indigo-950/60 via-slate-900/90 to-blue-950/60 border border-sky-400/35 space-y-1.5">
+ <div className="p-2.5 rounded-xl bg-gradient-to-br from-indigo-950/60 via-slate-900/90 to-blue-950/60 border border-sky-400/35 space-y-2">
  <div className="flex items-center justify-between gap-2">
- <div className="flex items-center gap-1.5 min-w-0">
- <span className="text-[11px] font-extrabold text-sky-300">✨ AI 買賣評估</span>
+ <div className="flex items-center gap-1.5 min-w-0 flex-wrap">
+ <span className="text-[11px] font-extrabold text-sky-300">✨ AI 三閘門評估</span>
  {aiRes && (
- <span className={`text-[10px] px-1.5 py-0.5 rounded font-bold border ${verdictCls}`}>
+ <span className={`text-[10px] px-1.5 py-0.5 rounded font-bold border ${getStatusCls(aiRes.verdict)}`}>
  {aiRes.verdict}
  </span>
  )}
@@ -3660,22 +3671,46 @@
  {aiBusy ? '評估中...' : (aiRes ? '重新評估' : 'AI 評估')}
  </button>
  </div>
+
  {aiRes ? (
- <div className="space-y-1 text-[10.5px] leading-relaxed">
- <div className="text-slate-100">{aiRes.summary}</div>
- {aiRes.bullPoint && (
- <div className="text-emerald-300/95">• 利多：{aiRes.bullPoint}</div>
+ hasThreeGates ? (
+ <div className="space-y-1.5 text-[10.5px] leading-relaxed">
+ {[
+ { key: 'valueGate', label: '1. 價值閘門', data: aiRes.valueGate },
+ { key: 'timingGate', label: '2. 時機閘門', data: aiRes.timingGate },
+ { key: 'positionGate', label: '3. 部位與總經', data: aiRes.positionGate }
+ ].filter((g) => g.data && g.data.comment).map((g) => (
+ <div key={g.key} className="p-2 rounded-lg bg-slate-950/55 border border-slate-700/60 space-y-0.5">
+ <div className="flex items-center justify-between gap-2">
+ <span className="font-bold text-sky-200 text-[10px]">{g.label}</span>
+ {g.data.status && (
+ <span className={`text-[9.5px] px-1.5 py-0.5 rounded font-bold border ${getStatusCls(g.data.status)}`}>
+ {g.data.status}
+ </span>
  )}
- {aiRes.riskPoint && (
- <div className="text-rose-300/95">• 風險：{aiRes.riskPoint}</div>
- )}
+ </div>
+ <div className="text-slate-100">{g.data.comment}</div>
+ </div>
+ ))}
+ {aiRes.bullPoint && <div className="text-emerald-300/95 pt-0.5">• 利多：{aiRes.bullPoint}</div>}
+ {aiRes.riskPoint && <div className="text-rose-300/95">• 風險：{aiRes.riskPoint}</div>}
  <div className="text-[9.5px] font-mono text-slate-400 text-right">
  {aiRes.model} · {aiRes.updatedAt}
  </div>
  </div>
  ) : (
+ <div className="space-y-1 text-[10.5px] leading-relaxed">
+ <div className="text-slate-100">{aiRes.summary || aiRes.shortSummary}</div>
+ {aiRes.bullPoint && <div className="text-emerald-300/95">• 利多：{aiRes.bullPoint}</div>}
+ {aiRes.riskPoint && <div className="text-rose-300/95">• 風險：{aiRes.riskPoint}</div>}
+ <div className="text-[9.5px] font-mono text-slate-400 text-right">
+ 舊版快取（按重新評估切換三閘門）· {aiRes.updatedAt}
+ </div>
+ </div>
+ )
+ ) : (
  <div className="text-[10px] text-slate-400 leading-relaxed">
- 點擊右上角「AI 評估」，透過 GAS 呼叫 Gemini 分析此標的的現價、估值、技術指標與新聞情緒（不傳送個人資產金額）。
+ 點擊「AI 評估」僅傳送客觀原始數據（不含人工加權總分），拆解價值、時機與部位三道獨立閘門。
  </div>
  )}
  </div>
